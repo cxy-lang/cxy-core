@@ -1,0 +1,228 @@
+module abi
+
+// Flat, versioned C ABI for Cxy compiler plugins (dlopen).
+//
+// Rules for ABI stability across compiler/plugin .dylib boundaries:
+//   - Only POD primitives, raw pointers, fixed byte padding, and @pure C function
+//     pointers appear in these structs.
+//   - Never pass RC classes, String, Vector, Optional, or compiler-internal AST/Type
+//     objects across the boundary.
+//   - Plugins emit Cxy source text via host.emit(...); the host parses, validates,
+//     and memoizes the resulting immutable SyntaxTree.
+
+pub const CXY_PLUGIN_API_VERSION: u32 = 1
+
+// Execution phases when a plugin action runs.
+pub const CXY_PLUGIN_PHASE_PARSE: u32 = 0 // Parse/syntax phase (e.g. regex::compile, cxyml::render)
+pub const CXY_PLUGIN_PHASE_SEMA: u32  = 1 // Semantic/generic instantiation phase (e.g. jsonrpc)
+
+// Grammar entry point used by the host to parse emitted Cxy source text.
+pub const CXY_PLUGIN_EMIT_EXPR: u32    = 0 // Single expression
+pub const CXY_PLUGIN_EMIT_STMT: u32    = 1 // Zero, one, or more statements
+pub const CXY_PLUGIN_EMIT_MEMBERS: u32 = 2 // Zero, one, or more class/struct members
+pub const CXY_PLUGIN_EMIT_ITEMS: u32   = 3 // Zero, one, or more top-level declarations
+
+// Diagnostic severities reported by plugins.
+pub const CXY_PLUGIN_DIAG_ERROR: u32   = 0
+pub const CXY_PLUGIN_DIAG_WARNING: u32 = 1
+pub const CXY_PLUGIN_DIAG_NOTE: u32    = 2
+
+// Argument kinds delivered to plugin actions.
+pub const CXY_PLUGIN_ARG_RAW: u32    = 0 // Arbitrary expression (raw source text)
+pub const CXY_PLUGIN_ARG_STRING: u32 = 1 // String literal (strPtr/strLen holds unescaped text)
+pub const CXY_PLUGIN_ARG_INT: u32    = 2 // Integer literal (intVal)
+pub const CXY_PLUGIN_ARG_FLOAT: u32  = 3 // Float literal (floatVal)
+pub const CXY_PLUGIN_ARG_BOOL: u32   = 4 // Boolean literal (boolVal)
+pub const CXY_PLUGIN_ARG_IDENT: u32  = 5 // Plain identifier (rawPtr/rawLen)
+pub const CXY_PLUGIN_ARG_PATH: u32   = 6 // Dotted/qualified path (rawPtr/rawLen)
+pub const CXY_PLUGIN_ARG_TYPE: u32   = 7 // Resolved type argument (#T, typeHandle != 0)
+pub const CXY_PLUGIN_ARG_TUPLE: u32  = 8 // Tuple expression (e.g. legacy env tuple)
+
+// Type kinds returned by host.typeInfo.
+pub const CXY_PLUGIN_TYPE_UNKNOWN: u32   = 0
+pub const CXY_PLUGIN_TYPE_CLASS: u32     = 1
+pub const CXY_PLUGIN_TYPE_STRUCT: u32    = 2
+pub const CXY_PLUGIN_TYPE_ENUM: u32      = 3
+pub const CXY_PLUGIN_TYPE_INTERFACE: u32 = 4
+pub const CXY_PLUGIN_TYPE_PRIMITIVE: u32 = 5
+pub const CXY_PLUGIN_TYPE_OTHER: u32     = 6
+
+// Source span in the caller's file (all pointers borrowed for the duration of the action call).
+pub struct CxyPluginSpan {
+    filePath: ^const char = null
+    filePathLen: u64 = 0
+    line: u32 = 0
+    col: u32 = 0
+    offset: u32 = 0
+    len: u32 = 0
+}
+
+// One argument passed to a plugin action invocation.
+pub struct CxyPluginArg {
+    kind: u32 = 0
+    _pad: u32 = 0
+    rawPtr: ^const char = null
+    rawLen: u64 = 0
+    strPtr: ^const char = null
+    strLen: u64 = 0
+    intVal: i64 = 0
+    floatVal: f64 = 0.0
+    boolVal: bool = false
+    _pad2: [u8, 7] = [0.u8, 0, 0, 0, 0, 0, 0]
+    typeHandle: u64 = 0
+    span: CxyPluginSpan = CxyPluginSpan{}
+}
+
+// Summary metadata for a reflected Cxy type (sema phase).
+pub struct CxyPluginTypeInfo {
+    kind: u32 = 0
+    fieldCount: u32 = 0
+    methodCount: u32 = 0
+    attrCount: u32 = 0
+    namePtr: ^const char = null
+    nameLen: u64 = 0
+}
+
+// Metadata for a reflected method on a class/struct/interface.
+pub struct CxyPluginMethodInfo {
+    namePtr: ^const char = null
+    nameLen: u64 = 0
+    retTypePtr: ^const char = null
+    retTypeLen: u64 = 0
+    paramCount: u32 = 0
+    attrCount: u32 = 0
+    isStatic: bool = false
+    isConst: bool = false
+    isPub: bool = false
+    isThrows: bool = false
+    isVoid: bool = false
+    _pad: [u8, 3] = [0.u8, 0, 0]
+}
+
+// Metadata for a reflected method parameter.
+pub struct CxyPluginParamInfo {
+    namePtr: ^const char = null
+    nameLen: u64 = 0
+    typePtr: ^const char = null
+    typeLen: u64 = 0
+    isConst: bool = false
+    _pad: [u8, 7] = [0.u8, 0, 0, 0, 0, 0, 0]
+}
+
+// Metadata for a reflected field on a class/struct.
+pub struct CxyPluginFieldInfo {
+    namePtr: ^const char = null
+    nameLen: u64 = 0
+    typePtr: ^const char = null
+    typeLen: u64 = 0
+    attrCount: u32 = 0
+    isConst: bool = false
+    isPub: bool = false
+    _pad: [u8, 2] = [0.u8, 0]
+}
+
+// Metadata for a reflected `@attr(...)` annotation.
+pub struct CxyPluginAttrInfo {
+    namePtr: ^const char = null
+    nameLen: u64 = 0
+    argsPtr: ^const char = null
+    argsLen: u64 = 0
+}
+
+// Per-invocation context passed to every registered action callback.
+// `host` points to `CxyPluginHost` (typed as `^const void` in the raw C ABI to keep
+// struct definitions strictly acyclic; `PluginCtx` casts it back safely).
+pub struct CxyPluginActionCtx {
+    host: ^const void = null
+    callData: ^void = null
+    callSite: CxyPluginSpan = CxyPluginSpan{}
+    args: ^const CxyPluginArg = null
+    argCount: u32 = 0
+    phase: u32 = 0
+}
+
+// Host vtable passed into `cxy_plugin_init` and attached to every `CxyPluginActionCtx`.
+pub struct CxyPluginHost {
+    apiVersion: u32 = CXY_PLUGIN_API_VERSION
+    _pad: u32 = 0
+    hostData: ^void = null
+
+    // Register an action callback.
+    @pure registerAction: func(
+        hostData: ^void,
+        namePtr: ^const char,
+        nameLen: u64,
+        phase: u32,
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void
+    ) -> bool = null
+
+    // Emit Cxy source code to replace the plugin invocation.
+    @pure emit: func(
+        callData: ^void,
+        emitKind: u32,
+        codePtr: ^const char,
+        codeLen: u64
+    ) -> bool = null
+
+    // Report a diagnostic (error/warning/note) at `span` (or call site if span is null).
+    @pure diag: func(
+        callData: ^void,
+        severity: u32,
+        span: ^const CxyPluginSpan,
+        msgPtr: ^const char,
+        msgLen: u64
+    ) -> void = null
+
+    // Type reflection queries (valid during CXY_PLUGIN_PHASE_SEMA when typeHandle != 0).
+    @pure typeInfo: func(
+        callData: ^void,
+        typeHandle: u64,
+        out: ^CxyPluginTypeInfo
+    ) -> bool = null
+
+    @pure typeMethod: func(
+        callData: ^void,
+        typeHandle: u64,
+        idx: u32,
+        out: ^CxyPluginMethodInfo
+    ) -> bool = null
+
+    @pure typeMethodParam: func(
+        callData: ^void,
+        typeHandle: u64,
+        methodIdx: u32,
+        paramIdx: u32,
+        out: ^CxyPluginParamInfo
+    ) -> bool = null
+
+    @pure typeMethodAttr: func(
+        callData: ^void,
+        typeHandle: u64,
+        methodIdx: u32,
+        attrIdx: u32,
+        out: ^CxyPluginAttrInfo
+    ) -> bool = null
+
+    @pure typeField: func(
+        callData: ^void,
+        typeHandle: u64,
+        idx: u32,
+        out: ^CxyPluginFieldInfo
+    ) -> bool = null
+
+    @pure typeFieldAttr: func(
+        callData: ^void,
+        typeHandle: u64,
+        fieldIdx: u32,
+        attrIdx: u32,
+        out: ^CxyPluginAttrInfo
+    ) -> bool = null
+
+    @pure typeAttr: func(
+        callData: ^void,
+        typeHandle: u64,
+        attrIdx: u32,
+        out: ^CxyPluginAttrInfo
+    ) -> bool = null
+}

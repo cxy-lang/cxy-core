@@ -1,0 +1,28 @@
+package:
+  name: cxy-core
+  version: 0.1.0
+  author: Carter Mbotho <lastcarter@gmail.com>
+  description: Core compiler libraries (base, lossless syntax/AST, and v1 plugin ABI/SDK) for Cxy tools and compiler plugins
+  license: MIT
+
+builds:
+  gen-ast:
+    entry: tools/gen-ast.cxy
+    output: gen-ast
+
+dependencies: []
+
+scripts:
+  gen-ast:
+    inputs:
+      - tools/gen-ast.cxy
+      - src/syntax/cxy.ungram
+      - src/syntax/kinds.cxy
+    outputs:
+      - src/syntax/ast.cxy
+    command: |
+      cxy package build gen-ast
+      ${BUILD_DIR}/gen-ast src/syntax/cxy.ungram src/syntax/kinds.cxy src/syntax/ast.cxy
+
+tests:
+  - file: "src/**/*.cxy"

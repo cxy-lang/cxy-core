@@ -1,0 +1,7 @@
+.cxy/
+app
+app.c
+*.o
+*.dylib
+*.so
+.DS_Store

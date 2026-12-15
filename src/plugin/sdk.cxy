@@ -1,0 +1,354 @@
+module sdk
+
+// Ergonomic Cxy SDK wrappers around the flat C plugin ABI (`abi.cxy`).
+//
+// Plugin authors only need:
+//   import { PluginHost, PluginCtx, CXY_PLUGIN_API_VERSION, CxyPluginHost, CxyPluginActionCtx } from "@cxy-core/plugin.cxy"
+//
+// And export two symbols:
+//   @[used, linkage("External")]
+//   pub func cxy_plugin_api_version(): u32 => CXY_PLUGIN_API_VERSION
+//
+//   @[used, linkage("External")]
+//   pub func cxy_plugin_init(rawHost: ^const CxyPluginHost): bool {
+//       var host = PluginHost.of(rawHost)
+//       return host.registerParse("myAction".s, myAction)
+//   }
+
+import {
+    CXY_PLUGIN_API_VERSION,
+    CXY_PLUGIN_PHASE_PARSE,
+    CXY_PLUGIN_PHASE_SEMA,
+    CXY_PLUGIN_EMIT_EXPR,
+    CXY_PLUGIN_EMIT_STMT,
+    CXY_PLUGIN_EMIT_MEMBERS,
+    CXY_PLUGIN_EMIT_ITEMS,
+    CXY_PLUGIN_DIAG_ERROR,
+    CXY_PLUGIN_DIAG_WARNING,
+    CXY_PLUGIN_DIAG_NOTE,
+    CXY_PLUGIN_ARG_RAW,
+    CXY_PLUGIN_ARG_STRING,
+    CXY_PLUGIN_ARG_INT,
+    CXY_PLUGIN_ARG_FLOAT,
+    CXY_PLUGIN_ARG_BOOL,
+    CXY_PLUGIN_ARG_IDENT,
+    CXY_PLUGIN_ARG_PATH,
+    CXY_PLUGIN_ARG_TYPE,
+    CXY_PLUGIN_ARG_TUPLE,
+    CXY_PLUGIN_TYPE_CLASS,
+    CXY_PLUGIN_TYPE_STRUCT,
+    CXY_PLUGIN_TYPE_ENUM,
+    CXY_PLUGIN_TYPE_INTERFACE,
+    CxyPluginSpan,
+    CxyPluginArg,
+    CxyPluginTypeInfo,
+    CxyPluginMethodInfo,
+    CxyPluginParamInfo,
+    CxyPluginFieldInfo,
+    CxyPluginAttrInfo,
+    CxyPluginHost,
+    CxyPluginActionCtx
+} from "./abi.cxy"
+
+@inline
+pub func pluginSlice(ptr: ^const char, len: u64): strview =>
+    (ptr == null || len == 0) ? "".s : strview(ptr !: string, len)
+
+// Borrowed view of one argument passed to a plugin action.
+pub struct PluginArg {
+    rawArg: ^const CxyPluginArg = null
+
+    @inline
+    const func kind(): u32 => rawArg != null ? (*rawArg).kind : CXY_PLUGIN_ARG_RAW
+
+    @inline const func isString(): bool => kind() == CXY_PLUGIN_ARG_STRING
+    @inline const func isInt(): bool    => kind() == CXY_PLUGIN_ARG_INT
+    @inline const func isFloat(): bool  => kind() == CXY_PLUGIN_ARG_FLOAT
+    @inline const func isBool(): bool   => kind() == CXY_PLUGIN_ARG_BOOL
+    @inline const func isIdent(): bool  => kind() == CXY_PLUGIN_ARG_IDENT
+    @inline const func isPath(): bool   => kind() == CXY_PLUGIN_ARG_PATH
+    @inline const func isType(): bool   => kind() == CXY_PLUGIN_ARG_TYPE
+    @inline const func isTuple(): bool  => kind() == CXY_PLUGIN_ARG_TUPLE
+
+    // Exact source text of the argument as written at the call site.
+    @inline
+    const func raw(): strview =>
+        rawArg != null ? pluginSlice((*rawArg).rawPtr, (*rawArg).rawLen) : "".s
+
+    // Unescaped string value (valid when `isString()` is true).
+    @inline
+    const func strVal(): strview =>
+        rawArg != null ? pluginSlice((*rawArg).strPtr, (*rawArg).strLen) : "".s
+
+    @inline const func intVal(): i64       => rawArg != null ? (*rawArg).intVal : 0
+    @inline const func floatVal(): f64     => rawArg != null ? (*rawArg).floatVal : 0.0
+    @inline const func boolVal(): bool     => rawArg != null ? (*rawArg).boolVal : false
+    @inline const func typeHandle(): u64   => rawArg != null ? (*rawArg).typeHandle : 0
+    @inline const func span(): CxyPluginSpan =>
+        rawArg != null ? (*rawArg).span : CxyPluginSpan{}
+}
+
+// Ergonomic host handle used inside `cxy_plugin_init`.
+pub struct PluginHost {
+    raw: ^const CxyPluginHost = null
+
+    @static func of(rawHost: ^const CxyPluginHost): PluginHost =>
+        PluginHost{raw: rawHost}
+
+    @inline
+    const func apiVersion(): u32 => raw != null ? (*raw).apiVersion : 0
+
+    func registerAction(
+        name: strview,
+        phase: u32,
+        @pure fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void = null
+    ): bool {
+        if raw == null || (*raw).registerAction == null {
+            return false
+        }
+        return (*raw).registerAction(
+            (*raw).hostData,
+            name.data() !: ^const char,
+            name.size(),
+            phase,
+            fn,
+            userData
+        )
+    }
+
+    @inline
+    func registerParse(
+        name: strview,
+        @pure fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void = null
+    ): bool => registerAction(name, CXY_PLUGIN_PHASE_PARSE, fn, userData)
+
+    @inline
+    func registerSema(
+        name: strview,
+        @pure fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void = null
+    ): bool => registerAction(name, CXY_PLUGIN_PHASE_SEMA, fn, userData)
+}
+
+// Ergonomic per-invocation handle used inside plugin action callbacks.
+pub struct PluginCtx {
+    raw: ^const CxyPluginActionCtx = null
+
+    @static func of(rawCtx: ^const CxyPluginActionCtx): PluginCtx =>
+        PluginCtx{raw: rawCtx}
+
+    @inline const func phase(): u32    => raw != null ? (*raw).phase : 0
+    @inline const func argCount(): u32 => raw != null ? (*raw).argCount : 0
+
+    func arg(idx: u32): PluginArg? {
+        if raw == null || (*raw).args == null || idx >= (*raw).argCount {
+            return null
+        }
+        var p = ptrof (*raw).args.[<i32>idx]
+        return PluginArg{rawArg: p}
+    }
+
+    @inline
+    const func callSiteSpan(): CxyPluginSpan =>
+        raw != null ? (*raw).callSite : CxyPluginSpan{}
+
+    @inline
+    const func callSiteFile(): strview {
+        if raw == null { return "".s }
+        var sp = (*raw).callSite
+        return pluginSlice(sp.filePath, sp.filePathLen)
+    }
+
+    @inline const func callSiteLine(): u32 => raw != null ? (*raw).callSite.line : 0
+    @inline const func callSiteCol(): u32  => raw != null ? (*raw).callSite.col : 0
+
+    @inline
+    const func hostPtr(): ^const CxyPluginHost =>
+        raw != null ? ((*raw).host !: ^const CxyPluginHost) : null
+
+    func emit(kind: u32, code: strview): bool {
+        var host = hostPtr()
+        if host == null || (*host).emit == null { return false }
+        return (*host).emit(
+            (*raw).callData,
+            kind,
+            code.data() !: ^const char,
+            code.size()
+        )
+    }
+
+    @inline func emitExpr(code: strview): bool    => emit(CXY_PLUGIN_EMIT_EXPR, code)
+    @inline func emitStmt(code: strview): bool    => emit(CXY_PLUGIN_EMIT_STMT, code)
+    @inline func emitMembers(code: strview): bool => emit(CXY_PLUGIN_EMIT_MEMBERS, code)
+    @inline func emitItems(code: strview): bool   => emit(CXY_PLUGIN_EMIT_ITEMS, code)
+
+    func diagAt(severity: u32, diagSpan: CxyPluginSpan, msg: strview): void {
+        var host = hostPtr()
+        if host == null || (*host).diag == null { return }
+        var sp = diagSpan;
+        (*host).diag(
+            (*raw).callData,
+            severity,
+            ptrof sp,
+            msg.data() !: ^const char,
+            msg.size()
+        )
+    }
+
+    @inline func error(msg: strview): void   => diagAt(CXY_PLUGIN_DIAG_ERROR, callSiteSpan(), msg)
+    @inline func warning(msg: strview): void => diagAt(CXY_PLUGIN_DIAG_WARNING, callSiteSpan(), msg)
+    @inline func note(msg: strview): void    => diagAt(CXY_PLUGIN_DIAG_NOTE, callSiteSpan(), msg)
+
+    @inline func errorAt(span: CxyPluginSpan, msg: strview): void   => diagAt(CXY_PLUGIN_DIAG_ERROR, span, msg)
+    @inline func warningAt(span: CxyPluginSpan, msg: strview): void => diagAt(CXY_PLUGIN_DIAG_WARNING, span, msg)
+    @inline func noteAt(span: CxyPluginSpan, msg: strview): void    => diagAt(CXY_PLUGIN_DIAG_NOTE, span, msg)
+
+    // ---- Type reflection (valid during CXY_PLUGIN_PHASE_SEMA)
+
+    func typeInfo(handle: u64): CxyPluginTypeInfo? {
+        var host = hostPtr()
+        if host == null || (*host).typeInfo == null || handle == 0 {
+            return null
+        }
+        var out = CxyPluginTypeInfo{}
+        if !(*host).typeInfo((*raw).callData, handle, ptrof out) {
+            return null
+        }
+        return out
+    }
+
+    func typeMethod(handle: u64, idx: u32): CxyPluginMethodInfo? {
+        var host = hostPtr()
+        if host == null || (*host).typeMethod == null || handle == 0 {
+            return null
+        }
+        var out = CxyPluginMethodInfo{}
+        if !(*host).typeMethod((*raw).callData, handle, idx, ptrof out) {
+            return null
+        }
+        return out
+    }
+
+    func typeMethodParam(handle: u64, methodIdx: u32, paramIdx: u32): CxyPluginParamInfo? {
+        var host = hostPtr()
+        if host == null || (*host).typeMethodParam == null || handle == 0 {
+            return null
+        }
+        var out = CxyPluginParamInfo{}
+        if !(*host).typeMethodParam((*raw).callData, handle, methodIdx, paramIdx, ptrof out) {
+            return null
+        }
+        return out
+    }
+
+    func typeMethodAttr(handle: u64, methodIdx: u32, attrIdx: u32): CxyPluginAttrInfo? {
+        var host = hostPtr()
+        if host == null || (*host).typeMethodAttr == null || handle == 0 {
+            return null
+        }
+        var out = CxyPluginAttrInfo{}
+        if !(*host).typeMethodAttr((*raw).callData, handle, methodIdx, attrIdx, ptrof out) {
+            return null
+        }
+        return out
+    }
+
+    func typeField(handle: u64, idx: u32): CxyPluginFieldInfo? {
+        var host = hostPtr()
+        if host == null || (*host).typeField == null || handle == 0 {
+            return null
+        }
+        var out = CxyPluginFieldInfo{}
+        if !(*host).typeField((*raw).callData, handle, idx, ptrof out) {
+            return null
+        }
+        return out
+    }
+
+    func typeFieldAttr(handle: u64, fieldIdx: u32, attrIdx: u32): CxyPluginAttrInfo? {
+        var host = hostPtr()
+        if host == null || (*host).typeFieldAttr == null || handle == 0 {
+            return null
+        }
+        var out = CxyPluginAttrInfo{}
+        if !(*host).typeFieldAttr((*raw).callData, handle, fieldIdx, attrIdx, ptrof out) {
+            return null
+        }
+        return out
+    }
+
+    func typeAttr(handle: u64, attrIdx: u32): CxyPluginAttrInfo? {
+        var host = hostPtr()
+        if host == null || (*host).typeAttr == null || handle == 0 {
+            return null
+        }
+        var out = CxyPluginAttrInfo{}
+        if !(*host).typeAttr((*raw).callData, handle, attrIdx, ptrof out) {
+            return null
+        }
+        return out
+    }
+
+    func methodHasAttr(handle: u64, methodIdx: u32, attrName: strview): bool {
+        var mOpt = typeMethod(handle, methodIdx)
+        if !mOpt { return false }
+        var m = *mOpt
+        var ai = 0.u32
+        while ai < m.attrCount {
+            var aOpt = typeMethodAttr(handle, methodIdx, ai)
+            if aOpt && pluginSlice((*aOpt).namePtr, (*aOpt).nameLen) == attrName {
+                return true
+            }
+            ai += 1
+        }
+        return false
+    }
+}
+
+// Escape a string into a Cxy double-quoted string literal (appended to `os`).
+pub func appendEscapedCxyString(os: &OutputStream, s: strview): void {
+    os << "\""
+    var i = 0.u64
+    while i < s.size() {
+        var c = <u8>s.[i]
+        if c == <u8>'\\' {
+            os << "\\\\"
+        } else if c == <u8>'"' {
+            os << "\\\""
+        } else if c == <u8>'\n' {
+            os << "\\n"
+        } else if c == <u8>'\r' {
+            os << "\\r"
+        } else if c == <u8>'\t' {
+            os << "\\t"
+        } else if c < 0x20 || c >= 0x7f {
+            const HEX = "0123456789abcdef".s
+            os << "\\x" << HEX.[c >> 4] << HEX.[c & 0x0f]
+        } else {
+            os << <char>c
+        }
+        i += 1
+    }
+    os << "\""
+}
+
+test "plugin sdk basic round-trip" {
+    var msg = "hello".s
+    var arg = CxyPluginArg{
+        kind: CXY_PLUGIN_ARG_STRING,
+        rawPtr: "\"hello\"".s.data() !: ^const char,
+        rawLen: 7,
+        strPtr: msg.data() !: ^const char,
+        strLen: msg.size()
+    }
+    var a = PluginArg{rawArg: ptrof arg}
+    ok!(a.isString())
+    ok!(a.strVal() == "hello".s)
+    ok!(a.raw() == "\"hello\"".s)
+
+    var out = String()
+    appendEscapedCxyString(&out, "a\"b\\c\nd".s)
+    ok!(out.view() == "\"a\\\"b\\\\c\\nd\"".s)
+}
