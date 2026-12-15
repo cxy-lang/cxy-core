@@ -1,5 +1,6 @@
 package cxy_core
 
+// ---- Plugin ABI & SDK
 export {
     CXY_PLUGIN_API_VERSION,
     CXY_PLUGIN_PHASE_PARSE,
@@ -35,10 +36,39 @@ export {
     CxyPluginFieldInfo,
     CxyPluginAttrInfo,
     CxyPluginHost,
-    CxyPluginActionCtx,
+    CxyPluginActionCtx
+} from "./src/plugin/abi.cxy"
+
+export {
     pluginSlice,
     PluginArg,
     PluginHost,
     PluginCtx,
     appendEscapedCxyString
-} from "./src/plugin/index.cxy"
+} from "./src/plugin/sdk.cxy"
+
+// ---- Base utilities
+export { Arena } from "./src/base/arena.cxy"
+export { Severity, Diagnostic, Diagnostics, classifyDiagnosticCode, resolveDiagnosticCode } from "./src/base/diagnostics.cxy"
+export { parseEnum, parseEnumOr } from "./src/base/enum.cxy"
+export { FNV_OFFSET_BASIS, FNV_PRIME, Hasher64 } from "./src/base/hash.cxy"
+export { Name, Sym, Interner } from "./src/base/interner.cxy"
+export { Sha256, sha256Hex } from "./src/base/sha256.cxy"
+export {
+    stripDelims, stripBackticks, stripQuotes,
+    decodeUtf8At, decodeSimpleEscape, decodeEscapeAt,
+    unescapeString, unquoteString, parseCharLiteral,
+    parseIntLiteral128, parseIntLiteral, parseCxyU128, parseCxyInt, parseCInt
+} from "./src/base/strings.cxy"
+export { TextRange, textRange, LineCol, LineIndex } from "./src/base/text.cxy"
+
+// ---- Lossless syntax & pretty printer
+export {
+    SyntaxKind, isTrivia, isKeyword, isNode, isPrimitiveType,
+    keywordKind, mangleOpName, demangleOpName, compoundAssignOpNames, isCompoundAssignOpName
+} from "./src/syntax/kinds.cxy"
+export { Token, Lexer, tokenize } from "./src/syntax/lexer.cxy"
+export { NO_ELEMENT, Element, SyntaxTree, TreeBuilder } from "./src/syntax/tree.cxy"
+export { parse, parseExpressionText, parseStatementsText, parseMembersText } from "./src/syntax/grammar.cxy"
+export { prettyPrintCxy } from "./src/syntax/pretty.cxy"
+export { SyntaxNode, SyntaxToken, AstList, SourceFile } from "./src/syntax/ast.cxy"

@@ -3,7 +3,7 @@ module sdk
 // Ergonomic Cxy SDK wrappers around the flat C plugin ABI (`abi.cxy`).
 //
 // Plugin authors only need:
-//   import { PluginHost, PluginCtx, CXY_PLUGIN_API_VERSION, CxyPluginHost, CxyPluginActionCtx } from "@cxy-core/plugin.cxy"
+//   import { PluginHost, PluginCtx, CXY_PLUGIN_API_VERSION, CxyPluginHost, CxyPluginActionCtx } from "@cxy-core"
 //
 // And export two symbols:
 //   @[used, linkage("External")]
