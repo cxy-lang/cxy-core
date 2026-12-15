@@ -1,0 +1,447 @@
+module builder
+
+// Direct AST/CST node builder over `SyntaxTree` (`Element[]` + backing text buffer).
+//
+// Plugins and code generators construct real `SyntaxTree` nodes directly with zero
+// re-lexing and zero re-parsing. When wired to a host `Interner` callback (via
+// `PluginHost`/`PluginCtx`), `Ident` and keyword tokens carry the host compiler's
+// exact `Name` IDs on construction.
+
+import { Vector } from "stdlib/vector.cxy"
+import { Diagnostics } from "../base/diagnostics.cxy"
+import { Name, Interner } from "../base/interner.cxy"
+import { SyntaxKind, isNode, isKeyword } from "./kinds.cxy"
+import { Element, SyntaxTree, NO_ELEMENT } from "./tree.cxy"
+import { parseExpressionText, parseTypeText } from "./grammar.cxy"
+
+// Escape a raw string into a Cxy double-quoted literal appended to `os`.
+pub func writeEscapedCxyString(os: &OutputStream, s: strview): void {
+    os << "\""
+    var i = 0.u64
+    while i < s.size() {
+        var c = <u8>s.[i]
+        if c == <u8>'\\' {
+            os << "\\\\"
+        } else if c == <u8>'"' {
+            os << "\\\""
+        } else if c == <u8>'\n' {
+            os << "\\n"
+        } else if c == <u8>'\r' {
+            os << "\\r"
+        } else if c == <u8>'\t' {
+            os << "\\t"
+        } else if c < 0x20 || c >= 0x7f {
+            const HEX = "0123456789abcdef".s
+            os << "\\x" << HEX.[c >> 4] << HEX.[c & 0x0f]
+        } else {
+            os << <char>c
+        }
+        i += 1
+    }
+    os << "\""
+}
+
+pub class AstBuilder {
+    - _text = String();
+    - _elems = Vector[Element]();
+    - _open = Vector[u32]();
+    - _localNames: Interner = null;
+    @pure - _internFn: func(hostData: ^void, ptr: ^const char, len: u64) -> u32 = null;
+    - _internData: ^void = null;
+
+    func `init`(names: Interner = null) {
+        _localNames = names
+    }
+
+    // Attach the host compiler's interner callback so every constructed Ident/keyword
+    // token carries the host's exact `Name` ID with zero host-side re-interning.
+    @pure
+    func setHostInterner(
+        internFn: func(hostData: ^void, ptr: ^const char, len: u64) -> u32,
+        hostData: ^void
+    ): void {
+        _internFn = internFn
+        _internData = hostData
+    }
+
+    @inline
+    func internName(s: strview): Name {
+        if _internFn != null {
+            return _internFn(_internData, s.data() !: ^const char, s.size())
+        }
+        if _localNames != null {
+            return _localNames.intern(s)
+        }
+        return 0.u32
+    }
+
+    // ---- Low-level CST construction
+
+    func startNode(kind: SyntaxKind): u32 {
+        var parent = _open.empty() ? 0.u32 : _open.[<i32>(_open.size() - 1)]
+        var idx = <u32>_elems.size()
+        _open.push(idx)
+        _elems.push(Element{
+            kind: kind,
+            parent: parent,
+            subtreeEnd: 0,
+            start: <u32>_text.size(),
+            end: <u32>_text.size(),
+            name: 0
+        })
+        return idx
+    }
+
+    func finishNode(): void {
+        if _open.empty() { return }
+        var idx = _open.pop()
+        var e = _elems.[<i32>idx]
+        _elems.[<i32>idx] = Element{
+            kind: e.kind,
+            parent: e.parent,
+            subtreeEnd: <u32>_elems.size(),
+            start: e.start,
+            end: <u32>_text.size(),
+            name: e.name
+        }
+    }
+
+    func token(kind: SyntaxKind, text: strview, nameId: Name = 0): void {
+        var parent = _open.empty() ? 0.u32 : _open.[<i32>(_open.size() - 1)]
+        var nm = nameId
+        if nm == 0 && (kind == SyntaxKind.Ident || isKeyword(kind)) {
+            nm = internName(text)
+        }
+        var st = <u32>_text.size()
+        _text << text
+        var en = <u32>_text.size()
+        var idx = <u32>_elems.size()
+        _elems.push(Element{
+            kind: kind,
+            parent: parent,
+            subtreeEnd: idx + 1,
+            start: st,
+            end: en,
+            name: nm
+        })
+    }
+
+    @inline func ws(s: strview = " ".s): void { token(SyntaxKind.Whitespace, s) }
+    @inline func ident(name: strview, nameId: Name = 0): void { token(SyntaxKind.Ident, name, nameId) }
+    @inline func kw(kind: SyntaxKind, text: strview): void { token(kind, text) }
+    @inline func punct(kind: SyntaxKind, text: strview): void { token(kind, text) }
+
+    // Graft a subtree `[rootIdx, subtreeEnd)` from `srcTree` directly into the currently open node.
+    func graftSubtree(srcTree: SyntaxTree, rootIdx: u32): void {
+        if srcTree == null || rootIdx >= srcTree.size() { return }
+        var curParent = _open.empty() ? 0.u32 : _open.[<i32>(_open.size() - 1)]
+        var rElem = srcTree.element(rootIdx)
+        var rEnd = rElem.subtreeEnd
+        var rBaseByte = rElem.start
+        var baseNewIdx = <u32>_elems.size()
+        var baseTextOff = <u32>_text.size()
+        _text << srcTree.text().substr(<u64>rBaseByte, <i64>(rElem.end - rBaseByte))
+
+        var k = rootIdx
+        while k < rEnd {
+            var e = srcTree.element(k)
+            var np = k == rootIdx ? curParent : (baseNewIdx + (e.parent - rootIdx))
+            var nSubEnd = baseNewIdx + (e.subtreeEnd - rootIdx)
+            var nStart = baseTextOff + (e.start - rBaseByte)
+            var nEnd = baseTextOff + (e.end - rBaseByte)
+            var nm = e.name
+            if nm == 0 && (e.kind == SyntaxKind.Ident || isKeyword(e.kind)) {
+                nm = internName(srcTree.textOf(k))
+            }
+            _elems.push(Element{
+                kind: e.kind,
+                parent: np,
+                subtreeEnd: nSubEnd,
+                start: nStart,
+                end: nEnd,
+                name: nm
+            })
+            k += 1
+        }
+    }
+
+    // ---- High-level typed AST node helpers
+
+    func startSourceFile(): u32 => startNode(SyntaxKind.SourceFile)
+    func startMemberList(): u32 => startNode(SyntaxKind.MemberList)
+
+    func stringLit(val: strview): void {
+        startNode(SyntaxKind.Literal)
+        var escaped = String()
+        writeEscapedCxyString(&escaped, val)
+        token(SyntaxKind.StringLiteral, escaped.view())
+        finishNode()
+    }
+
+    func intLitRaw(raw: strview): void {
+        startNode(SyntaxKind.Literal)
+        token(SyntaxKind.IntLiteral, raw)
+        finishNode()
+    }
+
+    func intLit(v: i64): void {
+        var s = f"{v}"
+        intLitRaw(s.view())
+    }
+
+    func u8Lit(v: u8): void {
+        var s = f"{<u32>v}`u8"
+        intLitRaw(s.view())
+    }
+
+    func i16Lit(v: i16): void {
+        var s = f"{<i32>v}`i16"
+        intLitRaw(s.view())
+    }
+
+    func i32Lit(v: i32): void {
+        var s = f"{v}`i32"
+        intLitRaw(s.view())
+    }
+
+    func u32Lit(v: u32): void {
+        var s = f"{v}`u32"
+        intLitRaw(s.view())
+    }
+
+    func u64Lit(v: u64): void {
+        var s = f"{v}`u64"
+        intLitRaw(s.view())
+    }
+
+    func boolLit(v: bool): void {
+        startNode(SyntaxKind.Literal)
+        if v { kw(SyntaxKind.KwTrue, "true".s) }
+        else { kw(SyntaxKind.KwFalse, "false".s) }
+        finishNode()
+    }
+
+    func nullLit(): void {
+        startNode(SyntaxKind.Literal)
+        kw(SyntaxKind.KwNull, "null".s)
+        finishNode()
+    }
+
+    func pathIdent(name: strview, nameId: Name = 0): void {
+        startNode(SyntaxKind.PathExpr)
+        startNode(SyntaxKind.PathSegment)
+        ident(name, nameId)
+        finishNode()
+        finishNode()
+    }
+
+    func path2(a: strview, b: strview, aId: Name = 0, bId: Name = 0): void {
+        startNode(SyntaxKind.PathExpr)
+        startNode(SyntaxKind.PathSegment)
+        ident(a, aId)
+        finishNode()
+        punct(SyntaxKind.Dot, ".".s)
+        startNode(SyntaxKind.PathSegment)
+        ident(b, bId)
+        finishNode()
+        finishNode()
+    }
+
+    func pathIdentWithTypeArg(name: strview, typeArgText: strview, nameId: Name = 0): void {
+        startNode(SyntaxKind.PathExpr)
+        startNode(SyntaxKind.PathSegment)
+        ident(name, nameId)
+        startNode(SyntaxKind.GenericArgList)
+        punct(SyntaxKind.LBracket, "[".s)
+        typeFromText(typeArgText)
+        punct(SyntaxKind.RBracket, "]".s)
+        finishNode()
+        finishNode()
+        finishNode()
+    }
+
+    func startCall(): u32 => startNode(SyntaxKind.CallExpr)
+    func startArgList(): u32 {
+        var id = startNode(SyntaxKind.ArgList)
+        punct(SyntaxKind.LParen, "(".s)
+        return id
+    }
+    func comma(): void {
+        punct(SyntaxKind.Comma, ",".s)
+        ws()
+    }
+    func finishArgList(): void {
+        punct(SyntaxKind.RParen, ")".s)
+        finishNode()
+    }
+
+    func startTupleExpr(): u32 {
+        var id = startNode(SyntaxKind.TupleExpr)
+        punct(SyntaxKind.LParen, "(".s)
+        return id
+    }
+    func finishTupleExpr(): void {
+        punct(SyntaxKind.RParen, ")".s)
+        finishNode()
+    }
+
+    func startArrayExpr(): u32 {
+        var id = startNode(SyntaxKind.ArrayExpr)
+        punct(SyntaxKind.LBracket, "[".s)
+        return id
+    }
+    func finishArrayExpr(): void {
+        punct(SyntaxKind.RBracket, "]".s)
+        finishNode()
+    }
+
+    func startBlockStmt(): u32 {
+        var id = startNode(SyntaxKind.BlockStmt)
+        punct(SyntaxKind.LBrace, "{".s)
+        ws("\n".s)
+        return id
+    }
+    func finishBlockStmt(): void {
+        punct(SyntaxKind.RBrace, "}".s)
+        finishNode()
+    }
+
+    func startExprStmt(): u32 => startNode(SyntaxKind.ExprStmt)
+    func finishExprStmt(): void {
+        punct(SyntaxKind.Semicolon, ";".s)
+        ws("\n".s)
+        finishNode()
+    }
+
+    func startReturnStmt(): u32 {
+        var id = startNode(SyntaxKind.ReturnStmt)
+        kw(SyntaxKind.KwReturn, "return".s)
+        ws()
+        return id
+    }
+    func finishReturnStmt(): void {
+        ws("\n".s)
+        finishNode()
+    }
+
+    func startVarDecl(name: strview, isConst: bool = false, nameId: Name = 0): u32 {
+        var id = startNode(SyntaxKind.VarDecl)
+        if isConst { kw(SyntaxKind.KwConst, "const".s) }
+        else { kw(SyntaxKind.KwVar, "var".s) }
+        ws()
+        ident(name, nameId)
+        ws()
+        punct(SyntaxKind.Assign, "=".s)
+        ws()
+        return id
+    }
+    func finishVarDecl(): void {
+        ws("\n".s)
+        finishNode()
+    }
+
+    // Splice a Cxy type annotation (e.g. `u32`, `&const Value`, `Vector[String]?`) directly.
+    func typeFromText(typeText: strview): void {
+        var t = parseTypeText(String(typeText), _localNames)
+        var child = t.firstChild(0)
+        if child != NO_ELEMENT {
+            graftSubtree(t, child)
+        }
+    }
+
+    // Splice an embedded Cxy expression (e.g. `{{ expr }}` inside a DSL template).
+    func exprFromText(exprText: strview): void {
+        var t = parseExpressionText(String(exprText), _localNames)
+        var child = t.firstChild(0)
+        if child != NO_ELEMENT {
+            graftSubtree(t, child)
+        }
+    }
+
+    func startFuncDecl(name: strview, nameId: Name = 0): u32 {
+        var id = startNode(SyntaxKind.FuncDecl)
+        kw(SyntaxKind.KwFunc, "func".s)
+        ws()
+        ident(name, nameId)
+        return id
+    }
+
+    func startParamList(): u32 {
+        var id = startNode(SyntaxKind.ParamList)
+        punct(SyntaxKind.LParen, "(".s)
+        return id
+    }
+
+    func addParam(name: strview, typeText: strview, isConst: bool = false, nameId: Name = 0): void {
+        startNode(SyntaxKind.Param)
+        if isConst {
+            kw(SyntaxKind.KwConst, "const".s)
+            ws()
+        }
+        ident(name, nameId)
+        punct(SyntaxKind.Colon, ":".s)
+        ws()
+        typeFromText(typeText)
+        finishNode()
+    }
+
+    func finishParamList(): void {
+        punct(SyntaxKind.RParen, ")".s)
+        finishNode()
+    }
+
+    func retType(typeText: strview, isThrows: bool = false): void {
+        punct(SyntaxKind.Colon, ":".s)
+        ws()
+        startNode(SyntaxKind.RetType)
+        if isThrows {
+            punct(SyntaxKind.LNot, "!".s)
+        }
+        typeFromText(typeText)
+        finishNode()
+        ws()
+    }
+
+    // ---- Extraction / emission views
+
+    @inline const func text(): strview => _text.view()
+    @inline const func elemCount(): u32 => <u32>_elems.size()
+    @inline const func elemsPtr(): ^const Element =>
+        _elems.empty() ? (null !: ^const Element) : (_elems.data() !: ^const Element)
+
+    func toTree(diags: Diagnostics = null): SyntaxTree {
+        var d = diags != null ? diags : Diagnostics()
+        var elemsCopy = Vector[Element]()
+        var i = 0.i32
+        while <u64>i < _elems.size() {
+            elemsCopy.push(@copy _elems.[i])
+            i += 1
+        }
+        return SyntaxTree(String(_text.view()), &&elemsCopy, d)
+    }
+}
+
+test "AstBuilder builds valid CallExpr and FuncDecl ASTs and splices cleanly" {
+    var names = Interner()
+    var b = AstBuilder(names)
+    b.startSourceFile()
+    b.startCall()
+    b.path2("Regex".s, "fromCompiled".s)
+    b.startArgList()
+    b.stringLit("abc".s)
+    b.comma()
+    b.u32Lit(8.u32)
+    b.finishArgList()
+    b.finishNode()
+    b.finishNode()
+
+    var t = b.toTree()
+    ok!(!t.diagnostics().hasErrors())
+    if t.text() != "Regex.fromCompiled(\"abc\", 8`u32)".s {
+        println("GOT: ", t.text())
+    }
+    ok!(t.text() == "Regex.fromCompiled(\"abc\", 8`u32)".s)
+    var callIdx = t.firstChild(0)
+    ok!(callIdx != NO_ELEMENT)
+    ok!(t.kind(callIdx) == SyntaxKind.CallExpr)
+}

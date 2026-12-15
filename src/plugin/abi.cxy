@@ -1,26 +1,36 @@
 module abi
 
-// Flat, versioned C ABI for Cxy compiler plugins (dlopen).
+// Flat, versioned C ABI for Cxy compiler plugins (`dlopen`).
 //
 // Rules for ABI stability across compiler/plugin .dylib boundaries:
-//   - Only POD primitives, raw pointers, fixed byte padding, and @pure C function
-//     pointers appear in these structs.
-//   - Never pass RC classes, String, Vector, Optional, or compiler-internal AST/Type
+//   - Only POD primitives, raw pointers, fixed byte padding, `Element`, and @pure C
+//     function pointers appear in these structs.
+//   - Never pass RC classes, String, Vector, Optional, or compiler-internal Type/Def
 //     objects across the boundary.
-//   - Plugins emit Cxy source text via host.emit(...); the host parses, validates,
-//     and memoizes the resulting immutable SyntaxTree.
+//   - Plugins share the host's `Interner` (`intern` / `lookupName`) and bump-pointer
+//     `Arena` (`alloc` / `callAlloc`) through flat callbacks, and emit SyntaxTree
+//     `Element[]` subtrees directly via `emitTree` (zero re-lexing, zero re-parsing).
 
-pub const CXY_PLUGIN_API_VERSION: u32 = 1
+import { SyntaxKind } from "../syntax/kinds.cxy"
+import { Element } from "../syntax/tree.cxy"
+
+pub const CXY_PLUGIN_API_VERSION: u32 = 2
+
+// Schema guard checked on `dlopen` to catch `SyntaxKind` or `Element` layout drift.
+pub const CXY_PLUGIN_SYNTAX_HASH: u32 =
+    (<u32>SyntaxKind.Tombstone * 2654435761.u32) ^
+    (<u32>SyntaxKind.SourceFile * 2246822519.u32) ^
+    (<u32>sizeof!(Element) * 3266489917.u32)
 
 // Execution phases when a plugin action runs.
 pub const CXY_PLUGIN_PHASE_PARSE: u32 = 0 // Parse/syntax phase (e.g. regex::compile, cxyml::render)
 pub const CXY_PLUGIN_PHASE_SEMA: u32  = 1 // Semantic/generic instantiation phase (e.g. jsonrpc)
 
-// Grammar entry point used by the host to parse emitted Cxy source text.
+// Grammar entry point describing the root of emitted AST/code.
 pub const CXY_PLUGIN_EMIT_EXPR: u32    = 0 // Single expression
-pub const CXY_PLUGIN_EMIT_STMT: u32    = 1 // Zero, one, or more statements
-pub const CXY_PLUGIN_EMIT_MEMBERS: u32 = 2 // Zero, one, or more class/struct members
-pub const CXY_PLUGIN_EMIT_ITEMS: u32   = 3 // Zero, one, or more top-level declarations
+pub const CXY_PLUGIN_EMIT_STMT: u32    = 1 // Zero, one, or more statements (or BlockStmt)
+pub const CXY_PLUGIN_EMIT_MEMBERS: u32 = 2 // Zero, one, or more class/struct members (MemberList)
+pub const CXY_PLUGIN_EMIT_ITEMS: u32   = 3 // Zero, one, or more top-level declarations (SourceFile)
 
 // Diagnostic severities reported by plugins.
 pub const CXY_PLUGIN_DIAG_ERROR: u32   = 0
@@ -76,21 +86,25 @@ pub struct CxyPluginArg {
 // Summary metadata for a reflected Cxy type (sema phase).
 pub struct CxyPluginTypeInfo {
     kind: u32 = 0
+    nameId: u32 = 0
     fieldCount: u32 = 0
     methodCount: u32 = 0
     attrCount: u32 = 0
+    _pad: u32 = 0
     namePtr: ^const char = null
     nameLen: u64 = 0
 }
 
 // Metadata for a reflected method on a class/struct/interface.
 pub struct CxyPluginMethodInfo {
+    nameId: u32 = 0
+    paramCount: u32 = 0
+    attrCount: u32 = 0
+    _pad0: u32 = 0
     namePtr: ^const char = null
     nameLen: u64 = 0
     retTypePtr: ^const char = null
     retTypeLen: u64 = 0
-    paramCount: u32 = 0
-    attrCount: u32 = 0
     isStatic: bool = false
     isConst: bool = false
     isPub: bool = false
@@ -101,6 +115,8 @@ pub struct CxyPluginMethodInfo {
 
 // Metadata for a reflected method parameter.
 pub struct CxyPluginParamInfo {
+    nameId: u32 = 0
+    _pad0: u32 = 0
     namePtr: ^const char = null
     nameLen: u64 = 0
     typePtr: ^const char = null
@@ -111,18 +127,21 @@ pub struct CxyPluginParamInfo {
 
 // Metadata for a reflected field on a class/struct.
 pub struct CxyPluginFieldInfo {
+    nameId: u32 = 0
+    attrCount: u32 = 0
     namePtr: ^const char = null
     nameLen: u64 = 0
     typePtr: ^const char = null
     typeLen: u64 = 0
-    attrCount: u32 = 0
     isConst: bool = false
     isPub: bool = false
-    _pad: [u8, 2] = [0.u8, 0]
+    _pad: [u8, 6] = [0.u8, 0, 0, 0, 0, 0]
 }
 
 // Metadata for a reflected `@attr(...)` annotation.
 pub struct CxyPluginAttrInfo {
+    nameId: u32 = 0
+    _pad0: u32 = 0
     namePtr: ^const char = null
     nameLen: u64 = 0
     argsPtr: ^const char = null
@@ -144,7 +163,7 @@ pub struct CxyPluginActionCtx {
 // Host vtable passed into `cxy_plugin_init` and attached to every `CxyPluginActionCtx`.
 pub struct CxyPluginHost {
     apiVersion: u32 = CXY_PLUGIN_API_VERSION
-    _pad: u32 = 0
+    syntaxHash: u32 = CXY_PLUGIN_SYNTAX_HASH
     hostData: ^void = null
 
     // Register an action callback.
@@ -157,7 +176,46 @@ pub struct CxyPluginHost {
         userData: ^void
     ) -> bool = null
 
-    // Emit Cxy source code to replace the plugin invocation.
+    // Shared host string interner (`db.names`): intern once on load for O(1) `Name` comparisons
+    // and pre-interned `Element.name` fields.
+    @pure intern: func(
+        hostData: ^void,
+        strPtr: ^const char,
+        strLen: u64
+    ) -> u32 = null
+
+    // Look up an interned host `Name` back to its UTF-8 slice.
+    @pure lookupName: func(
+        hostData: ^void,
+        nameId: u32,
+        outLen: ^u64
+    ) -> ^const char = null
+
+    // Persistent plugin-lifetime bump allocation from the host compiler's Arena.
+    @pure alloc: func(
+        hostData: ^void,
+        size: u64,
+        align: u64
+    ) -> ^void = null
+
+    // Per-invocation scratch bump allocation (reclaimed when the action call finishes).
+    @pure callAlloc: func(
+        callData: ^void,
+        size: u64,
+        align: u64
+    ) -> ^void = null
+
+    // Emit pre-built SyntaxTree `Element[]` directly (zero re-lexing, zero re-parsing).
+    @pure emitTree: func(
+        callData: ^void,
+        emitKind: u32,
+        textPtr: ^const char,
+        textLen: u64,
+        elemsPtr: ^const Element,
+        elemCount: u32
+    ) -> bool = null
+
+    // Fallback: emit Cxy source code to be parsed by the host.
     @pure emit: func(
         callData: ^void,
         emitKind: u32,

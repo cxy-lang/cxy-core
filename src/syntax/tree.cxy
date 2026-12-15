@@ -385,3 +385,124 @@ pub class TreeBuilder {
         return &&_elems
     }
 }
+
+// ------------------------------------------------------------------ direct CST splicing
+
+pub struct TreeSplice {
+    targetIdx: u32 = 0
+    replTree: SyntaxTree = null
+    replRoot: u32 = 0
+}
+
+struct OpenSpliceNode {
+    origEnd: u32 = 0
+    newIdx: u32 = 0
+}
+
+// Splice one or more non-overlapping replacement subtrees (sorted by increasing `targetIdx`)
+// directly into `orig` in a single O(N) pass — zero re-lexing, zero re-parsing.
+pub func spliceSyntaxTree(orig: SyntaxTree, splices: &const Vector[TreeSplice]): SyntaxTree {
+    if splices.empty() { return orig }
+
+    var origSize = orig.size()
+    var newText = String()
+    var newElems = Vector[Element]()
+    var open = Vector[OpenSpliceNode]()
+
+    var oi = 0.u32
+    var si = 0.u64
+    while oi < origSize {
+        while !open.empty() && open.[<i32>(open.size() - 1)].origEnd <= oi {
+            var top = open.pop()
+            var te = newElems.[<i32>top.newIdx]
+            newElems.[<i32>top.newIdx] = Element{
+                kind: te.kind,
+                parent: te.parent,
+                subtreeEnd: <u32>newElems.size(),
+                start: te.start,
+                end: <u32>newText.size(),
+                name: te.name
+            }
+        }
+
+        var curParent = open.empty() ? 0.u32 : open.[<i32>(open.size() - 1)].newIdx
+
+        if si < splices.size() && splices.[<i32>si].targetIdx == oi {
+            var sp = splices.[<i32>si]
+            si += 1
+            var origSubEnd = orig.element(oi).subtreeEnd
+            if sp.replTree != null && sp.replRoot < sp.replTree.size() {
+                var rTree = sp.replTree
+                var rRoot = sp.replRoot
+                var rRootElem = rTree.element(rRoot)
+                var rSubEnd = rRootElem.subtreeEnd
+                var rBaseByte = rRootElem.start
+                var baseNewIdx = <u32>newElems.size()
+                var baseTextOff = <u32>newText.size()
+                newText << rTree.text().substr(<u64>rBaseByte, <i64>(rRootElem.end - rBaseByte))
+
+                var k = rRoot
+                while k < rSubEnd {
+                    var re = rTree.element(k)
+                    var np = k == rRoot ? curParent : (baseNewIdx + (re.parent - rRoot))
+                    var nSubEnd = baseNewIdx + (re.subtreeEnd - rRoot)
+                    var nStart = baseTextOff + (re.start - rBaseByte)
+                    var nEnd = baseTextOff + (re.end - rBaseByte)
+                    newElems.push(Element{
+                        kind: re.kind,
+                        parent: np,
+                        subtreeEnd: nSubEnd,
+                        start: nStart,
+                        end: nEnd,
+                        name: re.name
+                    })
+                    k += 1
+                }
+            }
+            oi = origSubEnd
+            continue
+        }
+
+        var e = orig.element(oi)
+        var newIdx = <u32>newElems.size()
+        if !isNode(e.kind) {
+            var st = <u32>newText.size()
+            newText << orig.textOf(oi)
+            var en = <u32>newText.size()
+            newElems.push(Element{
+                kind: e.kind,
+                parent: curParent,
+                subtreeEnd: newIdx + 1,
+                start: st,
+                end: en,
+                name: e.name
+            })
+        } else {
+            newElems.push(Element{
+                kind: e.kind,
+                parent: curParent,
+                subtreeEnd: 0,
+                start: <u32>newText.size(),
+                end: 0,
+                name: e.name
+            })
+            open.push(OpenSpliceNode{origEnd: e.subtreeEnd, newIdx: newIdx})
+        }
+        oi += 1
+    }
+
+    while !open.empty() {
+        var top = open.pop()
+        var te = newElems.[<i32>top.newIdx]
+        newElems.[<i32>top.newIdx] = Element{
+            kind: te.kind,
+            parent: te.parent,
+            subtreeEnd: <u32>newElems.size(),
+            start: te.start,
+            end: <u32>newText.size(),
+            name: te.name
+        }
+    }
+
+    return SyntaxTree(&&newText, &&newElems, orig.diagnostics())
+}

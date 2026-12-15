@@ -73,6 +73,17 @@ pub func parseMembersText(text: String, names: Interner = null): SyntaxTree {
     return buildTree(&&text, p, diags, names)
 }
 
+// Parses `text` as a single type annotation wrapped in a SourceFile.
+pub func parseTypeText(text: String, names: Interner = null): SyntaxTree {
+    var diags = Diagnostics()
+    var tokens = tokenize(text.view(), diags)
+    var p = Parser(text.view(), tokens, diags)
+    var m = p.start()
+    parseType(p)
+    p.complete(m, SyntaxKind.SourceFile)
+    return buildTree(&&text, p, diags, names)
+}
+
 // ====================================================================== helpers
 
 // Where items are parsed: decides which item starts and comptime bodies are valid

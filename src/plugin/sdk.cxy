@@ -3,11 +3,14 @@ module sdk
 // Ergonomic Cxy SDK wrappers around the flat C plugin ABI (`abi.cxy`).
 //
 // Plugin authors only need:
-//   import { PluginHost, PluginCtx, CXY_PLUGIN_API_VERSION, CxyPluginHost, CxyPluginActionCtx } from "@cxy-core"
+//   import { PluginHost, PluginCtx, AstBuilder, CXY_PLUGIN_API_VERSION, CXY_PLUGIN_SYNTAX_HASH, CxyPluginHost, CxyPluginActionCtx } from "@cxy-core"
 //
-// And export two symbols:
+// And export:
 //   @[used, linkage("External")]
 //   pub func cxy_plugin_api_version(): u32 => CXY_PLUGIN_API_VERSION
+//
+//   @[used, linkage("External")]
+//   pub func cxy_plugin_syntax_hash(): u32 => CXY_PLUGIN_SYNTAX_HASH
 //
 //   @[used, linkage("External")]
 //   pub func cxy_plugin_init(rawHost: ^const CxyPluginHost): bool {
@@ -15,8 +18,12 @@ module sdk
 //       return host.registerParse("myAction".s, myAction)
 //   }
 
+import { Name } from "../base/interner.cxy"
+import { Element } from "../syntax/tree.cxy"
+import { AstBuilder, writeEscapedCxyString } from "../syntax/builder.cxy"
 import {
     CXY_PLUGIN_API_VERSION,
+    CXY_PLUGIN_SYNTAX_HASH,
     CXY_PLUGIN_PHASE_PARSE,
     CXY_PLUGIN_PHASE_SEMA,
     CXY_PLUGIN_EMIT_EXPR,
@@ -95,13 +102,34 @@ pub struct PluginHost {
     @static func of(rawHost: ^const CxyPluginHost): PluginHost =>
         PluginHost{raw: rawHost}
 
-    @inline
-    const func apiVersion(): u32 => raw != null ? (*raw).apiVersion : 0
+    @inline const func apiVersion(): u32 => raw != null ? (*raw).apiVersion : 0
+    @inline const func syntaxHash(): u32 => raw != null ? (*raw).syntaxHash : 0
 
+    // Intern a string in the host compiler's shared `Interner` (ideal to call once in `cxy_plugin_init`).
+    func intern(s: strview): Name {
+        if raw == null || (*raw).intern == null { return 0.u32 }
+        return (*raw).intern((*raw).hostData, s.data() !: ^const char, s.size())
+    }
+
+    // Look up an interned host `Name` back to its UTF-8 slice.
+    func lookupName(id: Name): strview {
+        if raw == null || (*raw).lookupName == null || id == 0 { return "".s }
+        var len = 0.u64
+        var ptr = (*raw).lookupName((*raw).hostData, id, ptrof len)
+        return pluginSlice(ptr, len)
+    }
+
+    // Bump-allocate plugin-lifetime storage from the host compiler's Arena.
+    func alloc(size: u64, align: u64 = 8): ^void {
+        if raw == null || (*raw).alloc == null { return null }
+        return (*raw).alloc((*raw).hostData, size, align)
+    }
+
+    @pure
     func registerAction(
         name: strview,
         phase: u32,
-        @pure fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
         userData: ^void = null
     ): bool {
         if raw == null || (*raw).registerAction == null {
@@ -117,17 +145,19 @@ pub struct PluginHost {
         )
     }
 
+    @pure
     @inline
     func registerParse(
         name: strview,
-        @pure fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
         userData: ^void = null
     ): bool => registerAction(name, CXY_PLUGIN_PHASE_PARSE, fn, userData)
 
+    @pure
     @inline
     func registerSema(
         name: strview,
-        @pure fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
         userData: ^void = null
     ): bool => registerAction(name, CXY_PLUGIN_PHASE_SEMA, fn, userData)
 }
@@ -141,6 +171,43 @@ pub struct PluginCtx {
 
     @inline const func phase(): u32    => raw != null ? (*raw).phase : 0
     @inline const func argCount(): u32 => raw != null ? (*raw).argCount : 0
+
+    @inline
+    const func hostPtr(): ^const CxyPluginHost =>
+        raw != null ? ((*raw).host !: ^const CxyPluginHost) : null
+
+    // Intern a string using the host compiler's shared `Interner`.
+    func intern(s: strview): Name {
+        var host = hostPtr()
+        if host == null || (*host).intern == null { return 0.u32 }
+        return (*host).intern((*host).hostData, s.data() !: ^const char, s.size())
+    }
+
+    // Look up an interned host `Name` back to its UTF-8 slice.
+    func lookupName(id: Name): strview {
+        var host = hostPtr()
+        if host == null || (*host).lookupName == null || id == 0 { return "".s }
+        var len = 0.u64
+        var ptr = (*host).lookupName((*host).hostData, id, ptrof len)
+        return pluginSlice(ptr, len)
+    }
+
+    // Fast per-invocation scratch bump-allocator (reclaimed when the action finishes).
+    func alloc(size: u64, align: u64 = 8): ^void {
+        var host = hostPtr()
+        if host == null || (*host).callAlloc == null { return null }
+        return (*host).callAlloc((*raw).callData, size, align)
+    }
+
+    // Create an `AstBuilder` pre-wired to the host compiler's `Interner`.
+    func newBuilder(): AstBuilder {
+        var b = AstBuilder()
+        var host = hostPtr()
+        if host != null && (*host).intern != null {
+            b.setHostInterner((*host).intern, (*host).hostData)
+        }
+        return b
+    }
 
     func arg(idx: u32): PluginArg? {
         if raw == null || (*raw).args == null || idx >= (*raw).argCount {
@@ -164,10 +231,29 @@ pub struct PluginCtx {
     @inline const func callSiteLine(): u32 => raw != null ? (*raw).callSite.line : 0
     @inline const func callSiteCol(): u32  => raw != null ? (*raw).callSite.col : 0
 
-    @inline
-    const func hostPtr(): ^const CxyPluginHost =>
-        raw != null ? ((*raw).host !: ^const CxyPluginHost) : null
+    // Zero-reparse AST/CST emission: hands `AstBuilder`'s flat `Element[]` directly to the host.
+    func emitTree(kind: u32, text: strview, elems: ^const Element, elemCount: u32): bool {
+        var host = hostPtr()
+        if host == null || (*host).emitTree == null { return false }
+        return (*host).emitTree(
+            (*raw).callData,
+            kind,
+            text.data() !: ^const char,
+            text.size(),
+            elems,
+            elemCount
+        )
+    }
 
+    @inline func emitBuilder(kind: u32, b: &const AstBuilder): bool =>
+        emitTree(kind, b.text(), b.elemsPtr(), b.elemCount())
+
+    @inline func emitExprTree(b: &const AstBuilder): bool    => emitBuilder(CXY_PLUGIN_EMIT_EXPR, b)
+    @inline func emitStmtTree(b: &const AstBuilder): bool    => emitBuilder(CXY_PLUGIN_EMIT_STMT, b)
+    @inline func emitMembersTree(b: &const AstBuilder): bool => emitBuilder(CXY_PLUGIN_EMIT_MEMBERS, b)
+    @inline func emitItemsTree(b: &const AstBuilder): bool   => emitBuilder(CXY_PLUGIN_EMIT_ITEMS, b)
+
+    // Fallback source-code emission.
     func emit(kind: u32, code: strview): bool {
         var host = hostPtr()
         if host == null || (*host).emit == null { return false }
@@ -197,13 +283,13 @@ pub struct PluginCtx {
         )
     }
 
-    @inline func error(msg: strview): void   => diagAt(CXY_PLUGIN_DIAG_ERROR, callSiteSpan(), msg)
-    @inline func warning(msg: strview): void => diagAt(CXY_PLUGIN_DIAG_WARNING, callSiteSpan(), msg)
-    @inline func note(msg: strview): void    => diagAt(CXY_PLUGIN_DIAG_NOTE, callSiteSpan(), msg)
+    @inline func error(msg: strview): void   { diagAt(CXY_PLUGIN_DIAG_ERROR, callSiteSpan(), msg) }
+    @inline func warning(msg: strview): void { diagAt(CXY_PLUGIN_DIAG_WARNING, callSiteSpan(), msg) }
+    @inline func note(msg: strview): void    { diagAt(CXY_PLUGIN_DIAG_NOTE, callSiteSpan(), msg) }
 
-    @inline func errorAt(span: CxyPluginSpan, msg: strview): void   => diagAt(CXY_PLUGIN_DIAG_ERROR, span, msg)
-    @inline func warningAt(span: CxyPluginSpan, msg: strview): void => diagAt(CXY_PLUGIN_DIAG_WARNING, span, msg)
-    @inline func noteAt(span: CxyPluginSpan, msg: strview): void    => diagAt(CXY_PLUGIN_DIAG_NOTE, span, msg)
+    @inline func errorAt(span: CxyPluginSpan, msg: strview): void   { diagAt(CXY_PLUGIN_DIAG_ERROR, span, msg) }
+    @inline func warningAt(span: CxyPluginSpan, msg: strview): void { diagAt(CXY_PLUGIN_DIAG_WARNING, span, msg) }
+    @inline func noteAt(span: CxyPluginSpan, msg: strview): void    { diagAt(CXY_PLUGIN_DIAG_NOTE, span, msg) }
 
     // ---- Type reflection (valid during CXY_PLUGIN_PHASE_SEMA)
 
@@ -291,6 +377,23 @@ pub struct PluginCtx {
         return out
     }
 
+    // O(1) interned Name attribute check (intern the attribute name once in `cxy_plugin_init`).
+    func methodHasAttrId(handle: u64, methodIdx: u32, attrNameId: Name): bool {
+        if attrNameId == 0 { return false }
+        var mOpt = typeMethod(handle, methodIdx)
+        if !mOpt { return false }
+        var m = *mOpt
+        var ai = 0.u32
+        while ai < m.attrCount {
+            var aOpt = typeMethodAttr(handle, methodIdx, ai)
+            if aOpt && (*aOpt).nameId == attrNameId {
+                return true
+            }
+            ai += 1
+        }
+        return false
+    }
+
     func methodHasAttr(handle: u64, methodIdx: u32, attrName: strview): bool {
         var mOpt = typeMethod(handle, methodIdx)
         if !mOpt { return false }
@@ -307,31 +410,9 @@ pub struct PluginCtx {
     }
 }
 
-// Escape a string into a Cxy double-quoted string literal (appended to `os`).
+@inline
 pub func appendEscapedCxyString(os: &OutputStream, s: strview): void {
-    os << "\""
-    var i = 0.u64
-    while i < s.size() {
-        var c = <u8>s.[i]
-        if c == <u8>'\\' {
-            os << "\\\\"
-        } else if c == <u8>'"' {
-            os << "\\\""
-        } else if c == <u8>'\n' {
-            os << "\\n"
-        } else if c == <u8>'\r' {
-            os << "\\r"
-        } else if c == <u8>'\t' {
-            os << "\\t"
-        } else if c < 0x20 || c >= 0x7f {
-            const HEX = "0123456789abcdef".s
-            os << "\\x" << HEX.[c >> 4] << HEX.[c & 0x0f]
-        } else {
-            os << <char>c
-        }
-        i += 1
-    }
-    os << "\""
+    writeEscapedCxyString(os, s)
 }
 
 test "plugin sdk basic round-trip" {

@@ -3,6 +3,7 @@ package cxy_core
 // ---- Plugin ABI & SDK
 export {
     CXY_PLUGIN_API_VERSION,
+    CXY_PLUGIN_SYNTAX_HASH,
     CXY_PLUGIN_PHASE_PARSE,
     CXY_PLUGIN_PHASE_SEMA,
     CXY_PLUGIN_EMIT_EXPR,
@@ -68,7 +69,8 @@ export {
     keywordKind, mangleOpName, demangleOpName, compoundAssignOpNames, isCompoundAssignOpName
 } from "./src/syntax/kinds.cxy"
 export { Token, Lexer, tokenize } from "./src/syntax/lexer.cxy"
-export { NO_ELEMENT, Element, SyntaxTree, TreeBuilder } from "./src/syntax/tree.cxy"
-export { parse, parseExpressionText, parseStatementsText, parseMembersText } from "./src/syntax/grammar.cxy"
+export { NO_ELEMENT, Element, SyntaxTree, TreeBuilder, TreeSplice, spliceSyntaxTree } from "./src/syntax/tree.cxy"
+export { parse, parseExpressionText, parseStatementsText, parseMembersText, parseTypeText } from "./src/syntax/grammar.cxy"
+export { AstBuilder, writeEscapedCxyString } from "./src/syntax/builder.cxy"
 export { prettyPrintCxy } from "./src/syntax/pretty.cxy"
 export { SyntaxNode, SyntaxToken, AstList, SourceFile } from "./src/syntax/ast.cxy"
