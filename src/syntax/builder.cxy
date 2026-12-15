@@ -189,30 +189,41 @@ pub class AstBuilder {
         intLitRaw(s.view())
     }
 
-    func u8Lit(v: u8): void {
-        var s = f"{<u32>v}`u8"
-        intLitRaw(s.view())
+    func typedIntLit(v: i64, suffixKind: SyntaxKind, suffixText: strview): void {
+        if v < 0 {
+            startNode(SyntaxKind.PrefixExpr)
+            punct(SyntaxKind.Minus, "-".s)
+            var mag = f"{-v}"
+            startNode(SyntaxKind.SuffixExpr)
+            intLitRaw(mag.view())
+            punct(SyntaxKind.Dot, ".".s)
+            kw(suffixKind, suffixText)
+            finishNode()
+            finishNode()
+            return
+        }
+        var mag = f"{v}"
+        startNode(SyntaxKind.SuffixExpr)
+        intLitRaw(mag.view())
+        punct(SyntaxKind.Dot, ".".s)
+        kw(suffixKind, suffixText)
+        finishNode()
     }
 
-    func i16Lit(v: i16): void {
-        var s = f"{<i32>v}`i16"
-        intLitRaw(s.view())
+    func typedUIntLit(v: u64, suffixKind: SyntaxKind, suffixText: strview): void {
+        var mag = f"{v}"
+        startNode(SyntaxKind.SuffixExpr)
+        intLitRaw(mag.view())
+        punct(SyntaxKind.Dot, ".".s)
+        kw(suffixKind, suffixText)
+        finishNode()
     }
 
-    func i32Lit(v: i32): void {
-        var s = f"{v}`i32"
-        intLitRaw(s.view())
-    }
-
-    func u32Lit(v: u32): void {
-        var s = f"{v}`u32"
-        intLitRaw(s.view())
-    }
-
-    func u64Lit(v: u64): void {
-        var s = f"{v}`u64"
-        intLitRaw(s.view())
-    }
+    func u8Lit(v: u8): void   { typedUIntLit(<u64>v, SyntaxKind.KwU8, "u8".s) }
+    func i16Lit(v: i16): void { typedIntLit(<i64>v, SyntaxKind.KwI16, "i16".s) }
+    func i32Lit(v: i32): void { typedIntLit(<i64>v, SyntaxKind.KwI32, "i32".s) }
+    func u32Lit(v: u32): void { typedUIntLit(<u64>v, SyntaxKind.KwU32, "u32".s) }
+    func u64Lit(v: u64): void { typedUIntLit(v, SyntaxKind.KwU64, "u64".s) }
 
     func boolLit(v: bool): void {
         startNode(SyntaxKind.Literal)
@@ -437,10 +448,7 @@ test "AstBuilder builds valid CallExpr and FuncDecl ASTs and splices cleanly" {
 
     var t = b.toTree()
     ok!(!t.diagnostics().hasErrors())
-    if t.text() != "Regex.fromCompiled(\"abc\", 8`u32)".s {
-        println("GOT: ", t.text())
-    }
-    ok!(t.text() == "Regex.fromCompiled(\"abc\", 8`u32)".s)
+    ok!(t.text() == "Regex.fromCompiled(\"abc\", 8.u32)".s)
     var callIdx = t.firstChild(0)
     ok!(callIdx != NO_ELEMENT)
     ok!(t.kind(callIdx) == SyntaxKind.CallExpr)
