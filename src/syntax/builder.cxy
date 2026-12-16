@@ -340,13 +340,103 @@ pub class AstBuilder {
         if isConst { kw(SyntaxKind.KwConst, "const".s) }
         else { kw(SyntaxKind.KwVar, "var".s) }
         ws()
+        startNode(SyntaxKind.VarNameList)
         ident(name, nameId)
+        finishNode()
         ws()
         punct(SyntaxKind.Assign, "=".s)
         ws()
         return id
     }
     func finishVarDecl(): void {
+        ws("\n".s)
+        finishNode()
+    }
+
+    func pathThis(): void {
+        startNode(SyntaxKind.PathExpr)
+        startNode(SyntaxKind.PathSegment)
+        kw(SyntaxKind.KwThis, "this".s)
+        finishNode()
+        finishNode()
+    }
+
+    func pathThisMember(member: strview, memberId: Name = 0): void {
+        startNode(SyntaxKind.PathExpr)
+        startNode(SyntaxKind.PathSegment)
+        kw(SyntaxKind.KwThis, "this".s)
+        finishNode()
+        punct(SyntaxKind.Dot, ".".s)
+        startNode(SyntaxKind.PathSegment)
+        ident(member, memberId)
+        finishNode()
+        finishNode()
+    }
+
+    func startMacroCall(name: strview, nameId: Name = 0): u32 {
+        var id = startNode(SyntaxKind.MacroCallExpr)
+        pathIdent(name, nameId)
+        punct(SyntaxKind.LNot, "!".s)
+        startNode(SyntaxKind.ArgList)
+        punct(SyntaxKind.LParen, "(".s)
+        return id
+    }
+    func finishMacroCall(): void {
+        punct(SyntaxKind.RParen, ")".s)
+        finishNode()
+        finishNode()
+    }
+
+    func startBinaryExpr(): u32 => startNode(SyntaxKind.BinaryExpr)
+    func binaryOp(kind: SyntaxKind, text: strview): void {
+        ws()
+        punct(kind, text)
+        ws()
+    }
+    func finishBinaryExpr(): void { finishNode() }
+
+    func startIfStmt(): u32 {
+        var id = startNode(SyntaxKind.IfStmt)
+        kw(SyntaxKind.KwIf, "if".s)
+        ws()
+        return id
+    }
+    func startElseIfBranch(): void {
+        ws()
+        kw(SyntaxKind.KwElse, "else".s)
+        ws()
+    }
+    func startElseBranch(): void {
+        ws()
+        kw(SyntaxKind.KwElse, "else".s)
+        ws()
+    }
+    func finishIfStmt(): void {
+        ws("\n".s)
+        finishNode()
+    }
+
+    func startForStmt(iterVar: strview, isConst: bool = false, iterVarId: Name = 0): u32 {
+        var id = startNode(SyntaxKind.ForStmt)
+        kw(SyntaxKind.KwFor, "for".s)
+        ws()
+        punct(SyntaxKind.LParen, "(".s)
+        startNode(SyntaxKind.ForBinding)
+        if isConst { kw(SyntaxKind.KwConst, "const".s) }
+        else { kw(SyntaxKind.KwVar, "var".s) }
+        ws()
+        ident(iterVar, iterVarId)
+        finishNode()
+        ws()
+        kw(SyntaxKind.KwIn, "in".s)
+        ws()
+        return id
+    }
+    func finishForHeader(): void {
+        punct(SyntaxKind.RParen, ")".s)
+        ws()
+    }
+    func finishForStmt(): void {
         ws("\n".s)
         finishNode()
     }
@@ -367,6 +457,28 @@ pub class AstBuilder {
         if child != NO_ELEMENT {
             graftSubtree(t, child)
         }
+    }
+
+    // Fallible version of `exprFromText` that reports parse diagnostics into `errOut`.
+    func tryExprFromText(exprText: strview, errOut: &String): bool {
+        var t = parseExpressionText(String(exprText), _localNames)
+        var diags = t.diagnostics()
+        if diags.hasErrors() {
+            var di = 0.u64
+            while di < diags.size() {
+                if !errOut.empty() { errOut << "; " }
+                errOut << diags.[<i32>di].message.view()
+                di += 1
+            }
+            return false
+        }
+        var child = t.firstChild(0)
+        if child == NO_ELEMENT {
+            errOut << "empty expression"
+            return false
+        }
+        graftSubtree(t, child)
+        return true
     }
 
     func startFuncDecl(name: strview, nameId: Name = 0): u32 {

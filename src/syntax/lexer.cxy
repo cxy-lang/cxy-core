@@ -143,6 +143,9 @@ pub class Lexer {
                     if accept('.') {
                         return make(SyntaxKind.Elipsis, start)
                     }
+                    if accept('=') {
+                        return make(SyntaxKind.DotDotEqual, start)
+                    }
                     return make(SyntaxKind.DotDot, start)
                 }
                 if accept('[') {

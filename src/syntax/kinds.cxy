@@ -40,6 +40,7 @@ pub enum SyntaxKind : u16 {
     @str("~") BNot,
     @str(".") Dot,
     @str("..") DotDot,
+    @str("..=") DotDotEqual,
     @str("...") Elipsis,
     @str("?") Question,
     @str("??") Coalesce,
@@ -386,6 +387,7 @@ func makeOpMap(demangle: bool): HashMap[strview, strview] {
     add("&.".s, "op__redirect".s)
     add("!!".s, "op__truthy".s)
     add("..".s, "op__range".s)
+    add("in".s, "op__in".s)
     add("as".s, "op__cast".s)
     add("+=".s, "op__add_assign".s)
     add("-=".s, "op__sub_assign".s)

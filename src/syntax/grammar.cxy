@@ -141,14 +141,14 @@ func binaryPrec(k: SyntaxKind): i32 {
         case SyntaxKind.Shl, SyntaxKind.Shr => return 4
         case SyntaxKind.Greater, SyntaxKind.Less,
              SyntaxKind.GreaterEqual, SyntaxKind.LessEqual => return 5
-        case SyntaxKind.Equal, SyntaxKind.NotEqual, SyntaxKind.KwIs => return 6
+        case SyntaxKind.Equal, SyntaxKind.NotEqual, SyntaxKind.KwIs, SyntaxKind.KwIn => return 6
         case SyntaxKind.BAnd => return 7
         case SyntaxKind.BXor => return 8
         case SyntaxKind.BOr => return 9
         case SyntaxKind.LAnd => return 11
         case SyntaxKind.LOr => return 12
         case SyntaxKind.KwCatch, SyntaxKind.Coalesce => return 13
-        case SyntaxKind.DotDot => return 14
+        case SyntaxKind.DotDot, SyntaxKind.DotDotEqual => return 14
         ... => return -1
     }
     return -1
@@ -188,6 +188,7 @@ func isEndOfStmt(p: Parser): bool {
 func isConditionContinuation(p: Parser): bool {
     switch (p.current()) {
         case SyntaxKind.Dot, SyntaxKind.OptionalDot, SyntaxKind.BAndDot,
+             SyntaxKind.KwIn => return true
              SyntaxKind.DotLBracket, SyntaxKind.KwAs, SyntaxKind.BangColon,
              SyntaxKind.Question, SyntaxKind.Equal, SyntaxKind.NotEqual,
              SyntaxKind.Less, SyntaxKind.LessEqual, SyntaxKind.Greater,
@@ -631,12 +632,17 @@ func binary(p: Parser, lhsIn: u32, prec: i32, allowStructs: bool): u32 {
         if k == SyntaxKind.Minus && p.nthAt(1, SyntaxKind.KwFunc) {
             break
         }
-        var next = binaryPrec(k)
+        var isNotIn = k == SyntaxKind.LNot && p.nthAt(1, SyntaxKind.KwIn)
+        var next = isNotIn ? 6.i32 : binaryPrec(k)
         if next < 0 || next >= prec {
             break
         }
         var m = p.precede(lhs)
         p.bump()
+        if isNotIn {
+            p.bump()
+            k = SyntaxKind.KwIn
+        }
         if k == SyntaxKind.KwCatch {
             if p.eat(SyntaxKind.KwAs) {
                 name(p)
@@ -645,6 +651,9 @@ func binary(p: Parser, lhsIn: u32, prec: i32, allowStructs: bool): u32 {
                 p.bump()
             } else if p.at(SyntaxKind.LBrace) {
                 block(p)
+            } else if p.at(SyntaxKind.KwReturn) || p.at(SyntaxKind.KwBreak) ||
+                      p.at(SyntaxKind.KwContinue) || p.at(SyntaxKind.KwRaise) {
+                statement(p, false)
             } else {
                 binary(p, NONE, next, allowStructs)
             }
@@ -653,7 +662,19 @@ func binary(p: Parser, lhsIn: u32, prec: i32, allowStructs: bool): u32 {
         }
         if k == SyntaxKind.KwIs && !p.at(SyntaxKind.Hash) {
             parseType(p)
-        } else if !(k == SyntaxKind.DotDot && p.at(SyntaxKind.RBracket)) {
+        } else if k == SyntaxKind.KwIn {
+            var rhsNode = binary(p, NONE, next, allowStructs)
+            if rhsNode != NONE && (p.at(SyntaxKind.DotDot) || p.at(SyntaxKind.DotDotEqual)) {
+                var rm = p.precede(rhsNode)
+                p.bump()
+                binary(p, NONE, next, allowStructs)
+                p.complete(rm, SyntaxKind.BinaryExpr)
+            }
+        } else if k == SyntaxKind.Coalesce &&
+                  (p.at(SyntaxKind.KwReturn) || p.at(SyntaxKind.KwBreak) ||
+                   p.at(SyntaxKind.KwContinue) || p.at(SyntaxKind.KwRaise)) {
+            statement(p, false)
+        } else if !((k == SyntaxKind.DotDot || k == SyntaxKind.DotDotEqual) && p.at(SyntaxKind.RBracket)) {
             var rightPrec = next
             if k == SyntaxKind.Coalesce {
                 rightPrec = next + 1
