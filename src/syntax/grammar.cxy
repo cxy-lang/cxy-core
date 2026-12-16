@@ -188,7 +188,7 @@ func isEndOfStmt(p: Parser): bool {
 func isConditionContinuation(p: Parser): bool {
     switch (p.current()) {
         case SyntaxKind.Dot, SyntaxKind.OptionalDot, SyntaxKind.BAndDot,
-             SyntaxKind.KwIn => return true
+             SyntaxKind.KwIn,
              SyntaxKind.DotLBracket, SyntaxKind.KwAs, SyntaxKind.BangColon,
              SyntaxKind.Question, SyntaxKind.Equal, SyntaxKind.NotEqual,
              SyntaxKind.Less, SyntaxKind.LessEqual, SyntaxKind.Greater,
@@ -196,7 +196,7 @@ func isConditionContinuation(p: Parser): bool {
              SyntaxKind.Plus, SyntaxKind.Minus, SyntaxKind.Div, SyntaxKind.Mod,
              SyntaxKind.Shl, SyntaxKind.Shr, SyntaxKind.BOr, SyntaxKind.BXor,
              SyntaxKind.KwIs => return true
-        case SyntaxKind.LNot => return p.nthAt(1, SyntaxKind.KwAs)
+        case SyntaxKind.LNot => return p.nthAt(1, SyntaxKind.KwAs) || p.nthAt(1, SyntaxKind.KwIn)
         ... => return false
     }
     return false
@@ -773,8 +773,8 @@ func postfixFrom(p: Parser, operand: u32): u32 {
             case SyntaxKind.Dot, SyntaxKind.OptionalDot, SyntaxKind.BAndDot => lhs = member(p, lhs)
             case SyntaxKind.DotLBracket => lhs = indexExpr(p, lhs)
             case SyntaxKind.LNot => {
-                // `!as` is a bit cast, handled at the cast level
-                if p.nthAt(1, SyntaxKind.KwAs) {
+                // `!as` is a bit cast; `!in` is negated membership
+                if p.nthAt(1, SyntaxKind.KwAs) || p.nthAt(1, SyntaxKind.KwIn) {
                     return lhs
                 }
                 var m = p.precede(lhs)
