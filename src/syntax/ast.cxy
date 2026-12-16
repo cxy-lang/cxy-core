@@ -354,7 +354,8 @@ func isAssignOpKind(k: SyntaxKind): bool {
     switch (k) {
         case SyntaxKind.Assign, SyntaxKind.PlusEqual, SyntaxKind.MinusEqual, SyntaxKind.MultEqual,
              SyntaxKind.DivEqual, SyntaxKind.ModEqual, SyntaxKind.BAndEqual, SyntaxKind.BOrEqual,
-             SyntaxKind.BXorEqual, SyntaxKind.ShlEqual, SyntaxKind.ShrEqual => return true
+             SyntaxKind.BXorEqual, SyntaxKind.ShlEqual, SyntaxKind.ShrEqual,
+             SyntaxKind.CoalesceEqual => return true
         ... => return false
     }
     return false
@@ -3183,6 +3184,9 @@ pub struct FieldInit {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
+    }
+    const func isMove(): bool {
+        return findChildOfKindWindow(_tree, _index, SyntaxKind.LAnd, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone) != NO_ELEMENT
     }
     const func value(): Expr? {
         var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)

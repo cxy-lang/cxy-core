@@ -178,6 +178,9 @@ pub class Lexer {
                     return make(SyntaxKind.OptionalDot, start)
                 }
                 if accept('?') {
+                    if accept('=') {
+                        return make(SyntaxKind.CoalesceEqual, start)
+                    }
                     return make(SyntaxKind.Coalesce, start)
                 }
                 return make(SyntaxKind.Question, start)

@@ -127,7 +127,7 @@ func isAssignOp(k: SyntaxKind): bool {
         case SyntaxKind.Assign, SyntaxKind.PlusEqual, SyntaxKind.MinusEqual,
              SyntaxKind.MultEqual, SyntaxKind.DivEqual, SyntaxKind.ModEqual,
              SyntaxKind.BAndEqual, SyntaxKind.BOrEqual, SyntaxKind.BXorEqual,
-             SyntaxKind.ShlEqual, SyntaxKind.ShrEqual => return true
+             SyntaxKind.ShlEqual, SyntaxKind.ShrEqual, SyntaxKind.CoalesceEqual => return true
         ... => return false
     }
     return false
@@ -1027,9 +1027,11 @@ func parenExpr(p: Parser): u32 {
 
 func fieldInit(p: Parser): u32 {
     var m = p.start()
+    var isMove = p.eat(SyntaxKind.LAnd)
     name(p)
-    p.expect(SyntaxKind.Colon)
-    expression(p, true)
+    if !isMove && p.eat(SyntaxKind.Colon) {
+        expression(p, true)
+    }
     return p.complete(m, SyntaxKind.FieldInit)
 }
 

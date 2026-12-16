@@ -43,6 +43,7 @@ pub enum SyntaxKind : u16 {
     @str("...") Elipsis,
     @str("?") Question,
     @str("??") Coalesce,
+    @str("??=") CoalesceEqual,
     @str("?.") OptionalDot,
     @str(",") Comma,
     @str(":") Colon,
