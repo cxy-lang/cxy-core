@@ -52,8 +52,9 @@ pub struct Token {
 // stage0 `isSpaceOrPunctuation`: where a number or @copy/@weak may end
 @inline func isSpaceOrPunct(c: char) => c != '_' && (isSpaceChar(c) || isPunctChar(c))
 
-// f-string mode stack entry: TEXT = inside the quotes, >= 0 = brace depth inside `{...}`
+// f-string mode stack entry: TEXT = inside `"..."`, TRIPLE_TEXT = inside `"""..."""`, >= 0 = brace depth inside `{...}`
 macro FSTRING_TEXT = -1.i32
+macro FSTRING_TRIPLE_TEXT = -2.i32
 
 pub class Lexer {
     - _src: strview;
@@ -94,28 +95,27 @@ pub class Lexer {
             return make(SyntaxKind.Whitespace, start)
         }
 
-        // f-string start must win over identifiers
+        // f-string start (`f"..."` or `f"""..."""`) must win over identifiers
         if c == 'f' && peek(1) == '"' {
             if peek(2) == '"' && peek(3) == '"' {
-                // Multi-line f-strings (`f"""..."""`) are not supported; consume cleanly and emit E0104
                 _pos += 4
-                while !atEnd() {
-                    if _src.[_pos] == '"' && peek(1) == '"' && peek(2) == '"' {
-                        _pos += 3
-                        break
-                    }
-                    if _src.[_pos] == '\\' {
-                        advance(2)
-                        continue
-                    }
-                    _pos += 1
-                }
-                reportCode(start, "multi-line f-strings are not supported; build the string with `<<`", "E0104".s)
-                return make(SyntaxKind.StringLiteral, start)
+                _modes.push(FSTRING_TRIPLE_TEXT!)
+                return make(SyntaxKind.FStringStart, start)
             }
             _pos += 2
             _modes.push(FSTRING_TEXT!)
             return make(SyntaxKind.FStringStart, start)
+        }
+        // raw string literal (`r"..."`, `r#"..."#`, ...) must win over identifiers
+        if c == 'r' {
+            var hashes = 0.u64
+            while peek(1 + hashes) == '#' {
+                hashes += 1
+            }
+            if peek(1 + hashes) == '"' {
+                _pos += 1 + hashes + 1
+                return lexRawString(start, hashes)
+            }
         }
         if isIdentStart(c) {
             return lexIdent(start)
@@ -180,6 +180,9 @@ pub class Lexer {
             case '@' as char => return lexAt(start)
             case '?' as char => {
                 if accept('.') {
+                    if accept('[') {
+                        return make(SyntaxKind.OptionalDotLBracket, start)
+                    }
                     return make(SyntaxKind.OptionalDot, start)
                 }
                 if accept('?') {
@@ -383,13 +386,15 @@ pub class Lexer {
 
     @inline
     - const func inFStringText(): bool {
-        return _modes.size() > 0 && _modes.[<i32>(_modes.size() - 1)] == FSTRING_TEXT!
+        if _modes.size() == 0 { return false }
+        var top = _modes.[<i32>(_modes.size() - 1)]
+        return top == FSTRING_TEXT! || top == FSTRING_TRIPLE_TEXT!
     }
 
     - func enterBrace(): void {
         if _modes.size() > 0 {
             var depth = _modes.pop()
-            if (depth != FSTRING_TEXT!) {
+            if (depth != FSTRING_TEXT! && depth != FSTRING_TRIPLE_TEXT!) {
                 depth += 1
             }
             _modes.push(depth)
@@ -411,9 +416,19 @@ pub class Lexer {
 
     - func lexFStringText(): Token {
         var start = _pos
+        var isTriple = _modes.size() > 0 && _modes.[<i32>(_modes.size() - 1)] == FSTRING_TRIPLE_TEXT!
         while !atEnd() {
             var c = _src.[_pos]
-            if c == '"' {
+            if isTriple {
+                if c == '"' && peek(1) == '"' && peek(2) == '"' {
+                    if _pos > start {
+                        return make(SyntaxKind.FStringText, start)
+                    }
+                    _pos += 3
+                    _modes.pop()
+                    return make(SyntaxKind.FStringEnd, start)
+                }
+            } else if c == '"' {
                 if _pos > start {
                     return make(SyntaxKind.FStringText, start)
                 }
@@ -433,7 +448,7 @@ pub class Lexer {
                 advance(2)
                 continue
             }
-            if c == '\n' {
+            if !isTriple && c == '\n' {
                 if peek(1) == '\\' {
                     _pos += 2
                     continue
@@ -556,6 +571,29 @@ pub class Lexer {
             report(start, "unterminated block comment")
         }
         return make(SyntaxKind.BlockComment, start)
+    }
+
+    - func lexRawString(start: u64, hashes: u64): Token {
+        while !atEnd() {
+            if _src.[_pos] == '"' {
+                var matched = true
+                var h = 0.u64
+                while h < hashes {
+                    if peek(1 + h) != '#' {
+                        matched = false
+                        break
+                    }
+                    h += 1
+                }
+                if matched {
+                    _pos += 1 + hashes
+                    return make(SyntaxKind.StringLiteral, start)
+                }
+            }
+            _pos += 1
+        }
+        report(start, "unterminated raw string literal")
+        return make(SyntaxKind.StringLiteral, start)
     }
 
     - func lexString(start: u64): Token {

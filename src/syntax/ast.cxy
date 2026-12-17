@@ -318,7 +318,7 @@ func isExprKind(k: SyntaxKind): bool {
              SyntaxKind.IndexExpr, SyntaxKind.MacroCallExpr, SyntaxKind.CallExpr, SyntaxKind.PluginActionExpr,
              SyntaxKind.Literal, SyntaxKind.SuffixExpr, SyntaxKind.IteratorExpr, SyntaxKind.FStringExpr,
              SyntaxKind.ClosureExpr, SyntaxKind.ParenExpr, SyntaxKind.TupleExpr, SyntaxKind.StructExpr,
-             SyntaxKind.BlockStmt, SyntaxKind.SwitchStmt, SyntaxKind.MatchStmt,
+             SyntaxKind.BlockStmt, SyntaxKind.IfStmt, SyntaxKind.SwitchStmt, SyntaxKind.MatchStmt,
              SyntaxKind.ArrayExpr, SyntaxKind.TypeinfoExpr, SyntaxKind.PathExpr,
              SyntaxKind.SubstituteExpr, SyntaxKind.XformExpr, SyntaxKind.ModulePathExpr, SyntaxKind.RangeExpr,
              SyntaxKind.AsyncExpr, SyntaxKind.SpreadExpr, SyntaxKind.NamedArg => return true
@@ -1626,7 +1626,7 @@ pub struct TypeAlias {
         return AttributeList.cast(_tree, c)
     }
     const func name(): SyntaxToken? {
-        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.KwType, 1, SyntaxKind.Tombstone)
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
     }
@@ -3594,6 +3594,7 @@ pub struct IndexExpr {
     @inline const func rawIndex() => _index
     const func parent(): SyntaxNode? => syntax().parent()
 
+    @inline const func isOptional(): bool => hasDirectToken(_tree, _index, SyntaxKind.OptionalDotLBracket)
     const func base(): Expr? {
         var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return Expr.cast(_tree, c)

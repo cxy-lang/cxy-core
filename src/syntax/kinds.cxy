@@ -88,6 +88,7 @@ pub enum SyntaxKind : u16 {
     @str("`") Quote,
     @str("#{") Substitute,
     @str(".[") DotLBracket,
+    @str("?.[") OptionalDotLBracket,
     @str("#.") AstMacroAccess,
     @str("##") Define,
     @str("!:") BangColon,

@@ -173,10 +173,121 @@ pub func unescapeString(inner: strview): String {
     return &&out
 }
 
-// Unquote and unescape a Cxy ("..." or """...""") or C (L"...", u8"...", etc.) string literal.
+// Compute dedent indentation and strip leading/trailing delimiter newlines for multi-line `"""..."""`.
+pub func dedentMultiline(inner: strview): String {
+    var hasNl = false
+    var scan = 0.u64
+    while scan < inner.size() {
+        if inner.[scan] == '\n' { hasNl = true; break }
+        scan += 1
+    }
+    if !hasNl { return String(inner) }
+
+    var start = 0.u64
+    var hadLeadingNl = false
+    if inner.size() >= 2 && inner.[0] == '\r' && inner.[1] == '\n' {
+        start = 2
+        hadLeadingNl = true
+    } else if inner.size() >= 1 && inner.[0] == '\n' {
+        start = 1
+        hadLeadingNl = true
+    }
+
+    var end = inner.size()
+    var indent = 0.u64
+    var hasClosingIndent = false
+    // Find last newline after `start` to inspect closing delimiter indentation
+    var lastNl = end
+    var k = end
+    while k > start {
+        k -= 1
+        if inner.[k] == '\n' {
+            lastNl = k
+            break
+        }
+    }
+    if lastNl < end {
+        var allSpace = true
+        var j = lastNl + 1
+        while j < end {
+            var ch = inner.[j]
+            if ch != ' ' && ch != '\t' {
+                allSpace = false
+                break
+            }
+            j += 1
+        }
+        if allSpace {
+            indent = end - (lastNl + 1)
+            hasClosingIndent = true
+            // Strip the closing-line newline + indent when either opening had a newline or closing was indented
+            if hadLeadingNl || indent > 0 {
+                end = lastNl
+                if end > start && inner.[end - 1] == '\r' {
+                    end -= 1
+                }
+            } else {
+                // Keep exact trailing newline for legacy `"""line1\n"""` (col-0 closing, no leading newline)
+                end = lastNl + 1
+            }
+        }
+    }
+
+    if !hasClosingIndent {
+        // Fallback: minimum indentation across non-empty lines
+        var minInd = 0xFFFFFFFFFFFFFFFF.u64
+        var p = start
+        while p < end {
+            var lineStart = p
+            while p < end && inner.[p] != '\n' { p += 1 }
+            var lineEnd = p
+            if lineEnd > lineStart && inner.[lineEnd - 1] == '\r' { lineEnd -= 1 }
+            var ws = lineStart
+            while ws < lineEnd && (inner.[ws] == ' ' || inner.[ws] == '\t') { ws += 1 }
+            if ws < lineEnd {
+                var ind = ws - lineStart
+                if ind < minInd { minInd = ind }
+            }
+            if p < end && inner.[p] == '\n' { p += 1 }
+        }
+        if minInd < 0xFFFFFFFFFFFFFFFF.u64 { indent = minInd }
+    }
+
+    var out = String()
+    var p = start
+    while p < end {
+        var stripped = 0.u64
+        while p < end && stripped < indent && (inner.[p] == ' ' || inner.[p] == '\t') {
+            p += 1
+            stripped += 1
+        }
+        while p < end {
+            var ch = inner.[p]
+            out << ch
+            p += 1
+            if ch == '\n' { break }
+        }
+    }
+    return &&out
+}
+
+// Unquote and unescape a Cxy ("...", """...""", r"...", r#"..."#) or C (L"...", u8"...", etc.) string literal.
 pub func unquoteString(raw: strview): String {
+    // Raw strings: `r"..."`, `r#"..."#`, `r##"..."##`, ...
+    if raw.size() >= 3 && raw.[0] == 'r' {
+        var hashes = 0.u64
+        while 1 + hashes < raw.size() && raw.[1 + hashes] == '#' {
+            hashes += 1
+        }
+        var openEnd = 1 + hashes + 1
+        var closeLen = 1 + hashes
+        if openEnd <= raw.size() && raw.[1 + hashes] == '"' && raw.size() >= openEnd + closeLen {
+            return String(raw.substr(openEnd, <i64>(raw.size() - openEnd - closeLen)))
+        }
+    }
     if raw.size() >= 6 && raw.startswith("\"\"\"".s) && raw.endswith("\"\"\"".s) {
-        return unescapeString(raw.substr(3, <i64>(raw.size() - 6)))
+        var dedented = dedentMultiline(raw.substr(3, <i64>(raw.size() - 6)))
+        return unescapeString(dedented.view())
     }
     var start = 0.u64
     while start < raw.size() && raw.[start] != '"' {
@@ -374,4 +485,17 @@ test "parseIntLiteral and parseIntLiteral128 for Cxy and C literals" {
     ok!(*parseIntLiteral128("0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF".s) == maxU)
     var maxI: u128 = maxU >> 1
     ok!(*parseIntLiteral128("170141183460469231731687303715884105727`i128".s) == maxI)
+}
+
+test "raw strings and dedented multiline strings" {
+    var r1 = unquoteString("r\"^\\d+\\s+\\w+$\"".s)
+    ok!(r1.view() == "^\\d+\\s+\\w+$".s)
+    var r2 = unquoteString("r#\"say \"hello\" \\n\"#".s)
+    ok!(r2.view() == "say \"hello\" \\n".s)
+    var r3 = unquoteString("r##\"a \"# b\"##".s)
+    ok!(r3.view() == "a \"# b".s)
+    var m1 = unquoteString("\"\"\"\n    SELECT id\n    FROM users\n      WHERE id = 1\n    \"\"\"".s)
+    ok!(m1.view() == "SELECT id\nFROM users\n  WHERE id = 1".s)
+    var m2 = unquoteString("\"\"\"single line\"\"\"".s)
+    ok!(m2.view() == "single line".s)
 }

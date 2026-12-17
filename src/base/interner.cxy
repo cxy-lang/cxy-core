@@ -362,6 +362,7 @@ pub enum Sym : u32 {
     @str("property") Property,
     @str("todo") Todo,
     @str("unreachable") Unreachable,
+    @str("distinct") Distinct,
 }
 
 @inline pub func symName(s: Sym): Name => <Name>s

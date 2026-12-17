@@ -816,7 +816,7 @@ func postfixFrom(p: Parser, operand: u32): u32 {
                 lhs = member(p, lhs)
             }
             case SyntaxKind.OptionalDot, SyntaxKind.BAndDot => lhs = member(p, lhs)
-            case SyntaxKind.DotLBracket => lhs = indexExpr(p, lhs)
+            case SyntaxKind.DotLBracket, SyntaxKind.OptionalDotLBracket => lhs = indexExpr(p, lhs)
             case SyntaxKind.LNot => {
                 // `!as` is a bit cast; `!in` is negated membership
                 if p.nthAt(1, SyntaxKind.KwAs) || p.nthAt(1, SyntaxKind.KwIn) {
@@ -1101,6 +1101,11 @@ func primary(p: Parser, allowStructs: bool): u32 {
     }
     switch (k) {
         case SyntaxKind.KwIterator => return iteratorExpr(p)
+        case SyntaxKind.KwIf => {
+            var m = p.start()
+            ifStmt(p)
+            return p.complete(m, SyntaxKind.IfStmt)
+        }
         case SyntaxKind.KwSwitch => {
             var m = p.start()
             switchStmt(p)
@@ -1454,7 +1459,8 @@ func statement(p: Parser, exprOnly: bool): u32 {
         }
         case SyntaxKind.KwReturn => {
             p.bump()
-            if !isEndOfStmt(p) || p.at(SyntaxKind.KwSwitch) || p.at(SyntaxKind.KwMatch) ||
+            if !isEndOfStmt(p) || (p.at(SyntaxKind.KwIf) && !p.hasNewlineBefore()) ||
+               p.at(SyntaxKind.KwSwitch) || p.at(SyntaxKind.KwMatch) ||
                maybeAnonymousStruct(p) || isBlockFollowedByCatch(p) {
                 expression(p, true)
             }
@@ -1573,7 +1579,7 @@ func condition(p: Parser): bool {
     }
     if p.at(SyntaxKind.KwConst) || p.at(SyntaxKind.KwVar) {
         var v = p.start()
-        p.complete(v, variable(p, true, false))
+        p.complete(v, variable(p, true, false, false))
         return false
     }
     expression(p, false)
@@ -1774,7 +1780,7 @@ func destructureField(p: Parser): u32 {
 }
 
 // var/const names [: T] [= e] [;]   (stage0 variable + struct/tuple destructuring)
-func variable(p: Parser, isExpression: bool, isExtern: bool): SyntaxKind {
+func variable(p: Parser, isExpression: bool, isExtern: bool, allowStructs: bool = true): SyntaxKind {
     var isConst = p.at(SyntaxKind.KwConst)
     p.bump()
     var names = p.start()
@@ -1803,9 +1809,9 @@ func variable(p: Parser, isExpression: bool, isExtern: bool): SyntaxKind {
     if !isExtern {
         if isConst {
             p.expect(SyntaxKind.Assign)
-            expression(p, true)
+            expression(p, allowStructs)
         } else if p.eat(SyntaxKind.Assign) || isExpression {
-            expression(p, true)
+            expression(p, allowStructs)
         }
     }
     if !isExpression {
@@ -2627,6 +2633,13 @@ test "sugar phase 5 grammar (named call arguments)" {
 
 test "sugar phase 6 grammar (labeled loops/break/continue, @property, todo!/unreachable!)" {
     var src = String("class Rect {\n    - _w: i32\n    @property\n    const func width(): i32 => _w\n    @property\n    func width(v: i32): void { _w = v }\n}\nfunc f(): i32 {\n    'outer: for const i: 0..5 {\n        'inner: while true {\n            if i == 2 { continue 'outer }\n            if i == 4 { break 'outer }\n            break 'inner\n        }\n    }\n    var x = switch 1 {\n        1 => 10\n        2 => todo!(\"later\")\n        ... => unreachable!()\n    }\n    return x\n}\n")
+    var t = parse(String(src.view()))
+    ok!(t.diagnostics().size() == 0)
+    ok!(t.text() == src.view())
+}
+
+test "sugar phase 7 grammar (raw strings, multiline f-strings, expr if, ?.[], @distinct type)" {
+    var src = String("@distinct type UserId = u64\n@distinct pub type OrgId = u64\nfunc f(score: i32, arr: [i32]?): i32 {\n    const re = r\"^\\d+$\"\n    const q = r#\"has \"quotes\" and \\n\"#\n    var sql = \"\"\"\n        SELECT id\n        FROM users\n        \"\"\"\n    var html = f\"\"\"\n        <div>{score}</div>\n        \"\"\"\n    var x = arr?.[0]\n    var level = if score >= 90 {\n        yield 1\n    } else if score >= 80 {\n        yield 2\n    } else {\n        yield 3\n    }\n    var distinct = 1\n    return level + distinct\n}\n")
     var t = parse(String(src.view()))
     ok!(t.diagnostics().size() == 0)
     ok!(t.text() == src.view())
