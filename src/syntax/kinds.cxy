@@ -214,6 +214,7 @@ pub enum SyntaxKind : u16 {
     @str("InterfaceDecl") InterfaceDecl,
     @str("EnumDecl") EnumDecl,
     @str("EnumOption") EnumOption,
+    @str("ExtendDecl") ExtendDecl,
     @str("TypeAlias") TypeAlias,
     @str("VarDecl") VarDecl,
     @str("VarNameList") VarNameList,

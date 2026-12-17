@@ -279,7 +279,7 @@ func isItemKind(k: SyntaxKind): bool {
         case SyntaxKind.ComptimeIf, SyntaxKind.ComptimeFor, SyntaxKind.ComptimeWhile, SyntaxKind.VarDecl,
              SyntaxKind.ImportDecl, SyntaxKind.ConditionalImports, SyntaxKind.CBuildDecl, SyntaxKind.CCodeDecl,
              SyntaxKind.StructDecl, SyntaxKind.ClassDecl, SyntaxKind.InterfaceDecl, SyntaxKind.EnumDecl,
-             SyntaxKind.TypeAlias, SyntaxKind.FuncDecl, SyntaxKind.DefineDecl, SyntaxKind.MacroDecl,
+             SyntaxKind.ExtendDecl, SyntaxKind.TypeAlias, SyntaxKind.FuncDecl, SyntaxKind.DefineDecl, SyntaxKind.MacroDecl,
              SyntaxKind.TestDecl, SyntaxKind.ExceptionDecl, SyntaxKind.ErrorNode => return true
         ... => return false
     }
@@ -1602,6 +1602,45 @@ pub struct EnumOption {
     const func value(): Expr? {
         var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return Expr.cast(_tree, c)
+    }
+}
+
+pub struct ExtendDecl {
+    _tree: SyntaxTree
+    _index: u32
+
+    @static func canCast(k: SyntaxKind): bool => k == SyntaxKind.ExtendDecl
+    @static func cast(tree: SyntaxTree, index: u32): ExtendDecl? {
+        if index == NO_ELEMENT || tree.kind(index) != SyntaxKind.ExtendDecl { return null }
+        return ExtendDecl{_tree: tree, _index: index}
+    }
+    @static func castNode(node: &const SyntaxNode): ExtendDecl? => cast(node._tree, node._index)
+    @static func of(tree: SyntaxTree, index: u32) => ExtendDecl{_tree: tree, _index: index}
+
+    @inline const func syntax() => SyntaxNode{_tree: _tree, _index: _index}
+    @inline const func kind() => _tree.kind(_index)
+    @inline const func span() => _tree.span(_index)
+    @inline const func text() => _tree.textOf(_index)
+    @inline const func rawTree() => _tree
+    @inline const func rawIndex() => _index
+    const func parent(): SyntaxNode? => syntax().parent()
+
+    @inline const func isPub(): bool => hasDirectToken(_tree, _index, SyntaxKind.KwPub)
+    const func attrs(): AttributeList? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.AttributeList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return AttributeList.cast(_tree, c)
+    }
+    const func genericParams(): GenericParamList? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.GenericParamList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return GenericParamList.cast(_tree, c)
+    }
+    const func targetType(): TypeNode? {
+        var c = findChildPred(_tree, _index, isTypeNodeKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.MemberList)
+        return TypeNode.cast(_tree, c)
+    }
+    const func members(): MemberList? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.MemberList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return MemberList.cast(_tree, c)
     }
 }
 

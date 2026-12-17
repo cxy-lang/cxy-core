@@ -2125,6 +2125,30 @@ func enumDecl(p: Parser): SyntaxKind {
     return SyntaxKind.EnumDecl
 }
 
+func hasExtendGenericParams(p: Parser): bool {
+    if !p.at(SyntaxKind.LBracket) { return false }
+    var off = 1.u32
+    var depth = 1.i32
+    while off < 128 && depth > 0 {
+        var tk = p.nth(off)
+        if tk == SyntaxKind.Eof { return false }
+        if tk == SyntaxKind.LBracket { depth += 1 }
+        else if tk == SyntaxKind.RBracket { depth -= 1 }
+        off += 1
+    }
+    return depth == 0 && !p.nthAt(off, SyntaxKind.LBrace)
+}
+
+func extendDecl(p: Parser): SyntaxKind {
+    p.bump()
+    if hasExtendGenericParams(p) {
+        genericParams(p, false)
+    }
+    parseType(p)
+    memberList(p, Ctx.Member)
+    return SyntaxKind.ExtendDecl
+}
+
 func typeAlias(p: Parser, isExtern: bool): SyntaxKind {
     p.bump()
     name(p)
@@ -2404,6 +2428,9 @@ func comptimeItem(p: Parser, ctx: Ctx): u32 {
 }
 
 func isDeclarationStart(p: Parser): bool {
+    if p.at(SyntaxKind.Ident) && p.nthText(0) == "extend".s {
+        return true
+    }
     switch (p.current()) {
         case SyntaxKind.At, SyntaxKind.KwPub, SyntaxKind.KwExtern, SyntaxKind.KwStruct,
              SyntaxKind.KwClass, SyntaxKind.KwIterator, SyntaxKind.KwInterface,
@@ -2468,6 +2495,18 @@ func declaration(p: Parser, ctx: Ctx): void {
         case SyntaxKind.KwInterface => kind = interfaceDecl(p)
         case SyntaxKind.KwEnum => kind = enumDecl(p)
         case SyntaxKind.KwType => kind = typeAlias(p, isExtern)
+        case SyntaxKind.Ident => {
+            if !isExtern && p.nthText(0) == "extend".s {
+                kind = extendDecl(p)
+            } else {
+                p.error(f"expected a declaration, got '{p.current()}'")
+                if !atClosing(p) || p.at(SyntaxKind.Semicolon) { p.bump() }
+                while !p.atEof() && !isDeclarationStart(p) && !p.at(SyntaxKind.RBrace) {
+                    if p.eat(SyntaxKind.Semicolon) { break }
+                    p.bump()
+                }
+            }
+        }
         case SyntaxKind.KwVar, SyntaxKind.KwConst => kind = variable(p, false, isExtern)
         case SyntaxKind.KwFunc, SyntaxKind.KwAsync => kind = funcDecl(p, false, isExtern)
         case SyntaxKind.Define => kind = defineDecl(p)
@@ -2739,6 +2778,13 @@ test "sugar phase 7 grammar (raw strings, multiline f-strings, expr if, ?.[], @d
 
 test "payload enum grammar (variants, named payloads, generics, methods, match patterns)" {
     var src = String("enum Token : u8 {\n    Eof,\n    Int(i64),\n    Ident(strview),\n    Error(msg: String, line: i32),\n\n    const func isEof(): bool => match this {\n        .Eof => true\n        ... => false\n    }\n}\n\nenum Outcome[T, E] {\n    Ok(T),\n    Err(E),\n    @property const func isOk(): bool => match this {\n        .Ok(_) => true\n        .Err(_) => false\n    }\n}\n\nfunc describe(t: Token): String {\n    var t1 = Token.Int(42)\n    var t2: Token = .Error(line: 12, msg: \"bad\".S)\n    var t3: Token = .Eof\n    return match t {\n        .Eof => \"eof\".S\n        .Int(n) => f\"int:{n}\"\n        .Ident(s) => f\"id:{s}\"\n        Token.Error(msg: m, line: l) => f\"err@{l}:{m}\"\n    }\n}\n")
+    var t = parse(String(src.view()))
+    ok!(t.diagnostics().size() == 0)
+    ok!(t.text() == src.view())
+}
+
+test "extend extension methods grammar (concrete, generic, primitive, slice, identifier safety)" {
+    var src = String("pub extend strview {\n    const func isBlank(): bool => this.trim().empty()\n    @property const func len32(): i32 => <i32>this.size()\n}\nextend i32 {\n    const func doubled(): i32 => this * 2\n}\nextend [i32] {\n    const func firstOr(def: i32): i32 => len!(this) > 0 ? this.[0] : def\n}\npub extend[T] Vector[T] {\n    const func isEmpty(): bool => this.size() == 0\n}\nfunc f(): i32 {\n    var extend = 42\n    return extend\n}\n")
     var t = parse(String(src.view()))
     ok!(t.diagnostics().size() == 0)
     ok!(t.text() == src.view())
