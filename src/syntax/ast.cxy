@@ -3295,8 +3295,16 @@ pub struct BinaryExpr {
     }
     @inline const func isNegatedIn(): bool => hasDirectToken(_tree, _index, SyntaxKind.LNot)
     const func rhsTypeNode(): TypeNode? {
-        var c = findChildPred(_tree, _index, isTypeNodeKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
-        return TypeNode.cast(_tree, c)
+        var opTok = op()
+        if !opTok { return null }
+        var c = _tree.nextSibling((*opTok)._index)
+        while c != NO_ELEMENT {
+            if isTypeNodeKind(_tree.kind(c)) {
+                return TypeNode.cast(_tree, c)
+            }
+            c = _tree.nextSibling(c)
+        }
+        return null
     }
 }
 
