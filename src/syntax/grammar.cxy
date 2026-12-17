@@ -963,11 +963,88 @@ func fstring(p: Parser): u32 {
 
 // stage0 maybeClosure: `(` starts a closure, not a group
 func maybeClosure(p: Parser): bool {
-    return (p.nthAt(1, SyntaxKind.At) && p.nthAt(2, SyntaxKind.Ident)) ||
-           (p.nthAt(1, SyntaxKind.Elipsis) && p.nthAt(2, SyntaxKind.Ident) && p.nthAt(2, SyntaxKind.Colon)) ||
-           (p.nthAt(1, SyntaxKind.Ident) && p.nthAt(2, SyntaxKind.Colon)) ||
-           (p.nthAt(1, SyntaxKind.RParen) &&
-            (p.nthAt(2, SyntaxKind.Colon) || p.nthAt(2, SyntaxKind.FatArrow)))
+    if (p.nthAt(1, SyntaxKind.At) && p.nthAt(2, SyntaxKind.Ident)) ||
+       (p.nthAt(1, SyntaxKind.Elipsis) && p.nthAt(2, SyntaxKind.Ident) && p.nthAt(3, SyntaxKind.Colon)) ||
+       (p.nthAt(1, SyntaxKind.Ident) && p.nthAt(2, SyntaxKind.Colon)) ||
+       (p.nthAt(1, SyntaxKind.RParen) &&
+        (p.nthAt(2, SyntaxKind.Colon) || p.nthAt(2, SyntaxKind.FatArrow))) {
+        return true
+    }
+    if !p.at(SyntaxKind.LParen) {
+        return false
+    }
+    // Check untyped closure parameter list: `(x) => ...`, `(x, y) => ...`, `(x, y: i32): R => ...`
+    var i = 1.u32
+    while i < 128 {
+        var k = p.nth(i)
+        if k == SyntaxKind.RParen {
+            i += 1
+            break
+        }
+        if k == SyntaxKind.Eof {
+            return false
+        }
+        if k == SyntaxKind.Elipsis {
+            i += 1
+            k = p.nth(i)
+        }
+        if k != SyntaxKind.Ident {
+            return false
+        }
+        i += 1
+        var sep = p.nth(i)
+        if sep == SyntaxKind.Colon || sep == SyntaxKind.Assign {
+            i += 1
+            var nest = 0.i32
+            while i < 128 {
+                var tk = p.nth(i)
+                if tk == SyntaxKind.Eof { return false }
+                if nest == 0 && (tk == SyntaxKind.Comma || tk == SyntaxKind.RParen) {
+                    break
+                }
+                if tk == SyntaxKind.LParen || tk == SyntaxKind.LBracket || tk == SyntaxKind.LBrace {
+                    nest += 1
+                } else if tk == SyntaxKind.RParen || tk == SyntaxKind.RBracket || tk == SyntaxKind.RBrace {
+                    nest -= 1
+                }
+                i += 1
+            }
+            sep = p.nth(i)
+        }
+        if sep == SyntaxKind.Comma {
+            i += 1
+            continue
+        }
+        if sep == SyntaxKind.RParen {
+            i += 1
+            break
+        }
+        return false
+    }
+    if p.nthAt(i, SyntaxKind.FatArrow) {
+        return true
+    }
+    if p.nthAt(i, SyntaxKind.Colon) {
+        var j = i + 1
+        var nest = 0.i32
+        while j < i + 64 {
+            var tk = p.nth(j)
+            if tk == SyntaxKind.Eof || tk == SyntaxKind.Semicolon || tk == SyntaxKind.LBrace || tk == SyntaxKind.RBrace {
+                return false
+            }
+            if nest == 0 && tk == SyntaxKind.FatArrow {
+                return true
+            }
+            if tk == SyntaxKind.LParen || tk == SyntaxKind.LBracket {
+                nest += 1
+            } else if tk == SyntaxKind.RParen || tk == SyntaxKind.RBracket {
+                if nest == 0 { return false }
+                nest -= 1
+            }
+            j += 1
+        }
+    }
+    return false
 }
 
 // `{}` or `{ x: ...`
@@ -1125,6 +1202,12 @@ func parenExpr(p: Parser): u32 {
 }
 
 func fieldInit(p: Parser): u32 {
+    if p.at(SyntaxKind.Elipsis) {
+        var sm = p.start()
+        p.bump()
+        expression(p, true)
+        return p.complete(sm, SyntaxKind.SpreadExpr)
+    }
     var m = p.start()
     var isMove = p.eat(SyntaxKind.LAnd)
     name(p)
@@ -1215,7 +1298,7 @@ func closure(p: Parser, captures: u32): u32 {
         m = p.start()
     }
     p.eat(SyntaxKind.KwAsync)
-    paramList(p)
+    closureParamList(p)
     if p.eat(SyntaxKind.Colon) {
         retType(p)
     }
@@ -1485,9 +1568,20 @@ func forStmt(p: Parser): SyntaxKind {
     if !p.eat(SyntaxKind.KwConst) {
         p.eat(SyntaxKind.KwVar)
     }
+    var tupleParen = p.eat(SyntaxKind.LParen)
     name(p)
     while p.eat(SyntaxKind.Comma) {
+        if tupleParen && p.at(SyntaxKind.RParen) {
+            break
+        }
         name(p)
+    }
+    if tupleParen {
+        p.expect(SyntaxKind.RParen)
+    } else if hasParen && p.at(SyntaxKind.RParen) &&
+              (p.nthAt(1, SyntaxKind.Colon) || p.nthAt(1, SyntaxKind.KwIn)) {
+        p.bump()
+        hasParen = false
     }
     p.complete(v, SyntaxKind.ForBinding)
     if !p.eat(SyntaxKind.Colon) && !p.eat(SyntaxKind.KwIn) {
@@ -1638,14 +1732,37 @@ func varName(p: Parser): u32 {
     return NONE
 }
 
-// var/const names [: T] [= e] [;]   (stage0 variable)
+func destructureField(p: Parser): u32 {
+    var m = p.start()
+    name(p)
+    if p.eat(SyntaxKind.Colon) {
+        name(p)
+    }
+    return p.complete(m, SyntaxKind.FieldInit)
+}
+
+// var/const names [: T] [= e] [;]   (stage0 variable + struct/tuple destructuring)
 func variable(p: Parser, isExpression: bool, isExtern: bool): SyntaxKind {
     var isConst = p.at(SyntaxKind.KwConst)
     p.bump()
     var names = p.start()
-    varName(p)
-    while p.eat(SyntaxKind.Comma) {
+    if p.eat(SyntaxKind.LBrace) {
+        commaList(p, SyntaxKind.RBrace, destructureField)
+        p.expect(SyntaxKind.RBrace)
+    } else if p.eat(SyntaxKind.LParen) {
         varName(p)
+        while p.eat(SyntaxKind.Comma) {
+            if p.at(SyntaxKind.RParen) {
+                break
+            }
+            varName(p)
+        }
+        p.expect(SyntaxKind.RParen)
+    } else {
+        varName(p)
+        while p.eat(SyntaxKind.Comma) {
+            varName(p)
+        }
     }
     p.complete(names, SyntaxKind.VarNameList)
     if !isExpression && p.eat(SyntaxKind.Colon) {
@@ -1685,6 +1802,31 @@ func paramList(p: Parser): u32 {
     var m = p.start()
     p.expect(SyntaxKind.LParen)
     commaList(p, SyntaxKind.RParen, param)
+    p.expect(SyntaxKind.RParen)
+    return p.complete(m, SyntaxKind.ParamList)
+}
+
+func closureParam(p: Parser): u32 {
+    var m = p.start()
+    if p.at(SyntaxKind.At) {
+        attributes(p)
+    }
+    p.eat(SyntaxKind.Elipsis)
+    name(p)
+    if p.eat(SyntaxKind.Colon) {
+        p.eat(SyntaxKind.KwConst)
+        parseType(p)
+    }
+    if p.eat(SyntaxKind.Assign) {
+        expression(p, true)
+    }
+    return p.complete(m, SyntaxKind.Param)
+}
+
+func closureParamList(p: Parser): u32 {
+    var m = p.start()
+    p.expect(SyntaxKind.LParen)
+    commaList(p, SyntaxKind.RParen, closureParam)
     p.expect(SyntaxKind.RParen)
     return p.complete(m, SyntaxKind.ParamList)
 }
@@ -2435,4 +2577,11 @@ test "sugar phase 3 grammar (expr switch/match, defer!, block catch, catch match
     var t1 = parse(String(src1.view()))
     ok!(t1.diagnostics().size() == 0)
     ok!(t1.text() == src1.view())
+}
+
+test "sugar phase 4 grammar (struct destructuring, tuple parens, struct update, untyped closures)" {
+    var src = String("func f() {\n    const { line, col } = pos\n    var { start: s, end: e, skip: _ } = rng\n    var (a, b) = pair\n    for const (k, v): map {}\n    var c1 = Cfg{ ...base, width: 80 }\n    var c2 = Cfg{ width: 80, ...(&&base) }\n    var f1 = (x) => x > 0\n    var f2 = (x, y) => x + y\n    var f3 = (x, y: i32): bool => x < y\n    var f4 = |&base| (x) => x + base.width\n}\n")
+    var t = parse(String(src.view()))
+    ok!(t.diagnostics().size() == 0)
+    ok!(t.text() == src.view())
 }

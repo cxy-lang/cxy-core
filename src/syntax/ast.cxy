@@ -1699,6 +1699,16 @@ pub struct VarNameList {
     @inline const func rawIndex() => _index
     const func parent(): SyntaxNode? => syntax().parent()
 
+    @inline const func isStructDestructure(): bool => hasDirectToken(_tree, _index, SyntaxKind.LBrace)
+    @inline const func isTupleParens(): bool => hasDirectToken(_tree, _index, SyntaxKind.LParen)
+    const func fields(): AstList[FieldInit] {
+        var out = Vector[FieldInit]()
+        var idxs = collectChildrenOfKind(_tree, _index, SyntaxKind.FieldInit, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        for (const id, _: idxs) {
+            out.push(FieldInit{_tree: _tree, _index: id})
+        }
+        return AstList[FieldInit]{_elems: &&out}
+    }
     const func idents(): AstList[SyntaxToken] {
         var out = Vector[SyntaxToken]()
         var idxs = collectChildrenOfKind(_tree, _index, SyntaxKind.Ident, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
@@ -2273,6 +2283,7 @@ pub struct ForBinding {
 
     @inline const func isConst(): bool => hasDirectToken(_tree, _index, SyntaxKind.KwConst)
     @inline const func isVar(): bool => hasDirectToken(_tree, _index, SyntaxKind.KwVar)
+    @inline const func isTupleParens(): bool => hasDirectToken(_tree, _index, SyntaxKind.LParen)
     const func names(): AstList[SyntaxToken] {
         var out = Vector[SyntaxToken]()
         var idxs = collectChildrenOfKind(_tree, _index, SyntaxKind.Ident, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
@@ -3160,6 +3171,14 @@ pub struct StructExpr {
         }
         return AstList[FieldInit]{_elems: &&out}
     }
+    const func spreads(): AstList[SpreadExpr] {
+        var out = Vector[SpreadExpr]()
+        var idxs = collectChildrenOfKind(_tree, _index, SyntaxKind.SpreadExpr, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        for (const id, _: idxs) {
+            out.push(SpreadExpr{_tree: _tree, _index: id})
+        }
+        return AstList[SpreadExpr]{_elems: &&out}
+    }
 }
 
 pub struct FieldInit {
@@ -3186,6 +3205,16 @@ pub struct FieldInit {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
+    }
+    const func alias(): SyntaxToken? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Colon, 1, SyntaxKind.Tombstone)
+        if c == NO_ELEMENT { return null }
+        return SyntaxToken{_tree: _tree, _index: c}
+    }
+    const func bindingName(): SyntaxToken? {
+        var al = alias()
+        if al { return al }
+        return name()
     }
     const func isMove(): bool {
         return findChildOfKindWindow(_tree, _index, SyntaxKind.LAnd, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone) != NO_ELEMENT
@@ -3642,6 +3671,10 @@ pub struct SpreadExpr {
         var c = findChildPred(_tree, _index, isExprOrTypeNodeKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         if c == NO_ELEMENT { return null }
         return SyntaxNode{_tree: _tree, _index: c}
+    }
+    const func expr(): Expr? {
+        var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return Expr.cast(_tree, c)
     }
 }
 
