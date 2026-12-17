@@ -321,7 +321,7 @@ func isExprKind(k: SyntaxKind): bool {
              SyntaxKind.BlockStmt, SyntaxKind.SwitchStmt, SyntaxKind.MatchStmt,
              SyntaxKind.ArrayExpr, SyntaxKind.TypeinfoExpr, SyntaxKind.PathExpr,
              SyntaxKind.SubstituteExpr, SyntaxKind.XformExpr, SyntaxKind.ModulePathExpr, SyntaxKind.RangeExpr,
-             SyntaxKind.AsyncExpr, SyntaxKind.SpreadExpr => return true
+             SyntaxKind.AsyncExpr, SyntaxKind.SpreadExpr, SyntaxKind.NamedArg => return true
         ... => return false
     }
     return false
@@ -3678,6 +3678,37 @@ pub struct SpreadExpr {
     }
 }
 
+pub struct NamedArg {
+    _tree: SyntaxTree
+    _index: u32
+
+    @static func canCast(k: SyntaxKind): bool => k == SyntaxKind.NamedArg
+    @static func cast(tree: SyntaxTree, index: u32): NamedArg? {
+        if index == NO_ELEMENT || tree.kind(index) != SyntaxKind.NamedArg { return null }
+        return NamedArg{_tree: tree, _index: index}
+    }
+    @static func castNode(node: &const SyntaxNode): NamedArg? => cast(node._tree, node._index)
+    @static func of(tree: SyntaxTree, index: u32) => NamedArg{_tree: tree, _index: index}
+
+    @inline const func syntax() => SyntaxNode{_tree: _tree, _index: _index}
+    @inline const func kind() => _tree.kind(_index)
+    @inline const func span() => _tree.span(_index)
+    @inline const func text() => _tree.textOf(_index)
+    @inline const func rawTree() => _tree
+    @inline const func rawIndex() => _index
+    const func parent(): SyntaxNode? => syntax().parent()
+
+    const func name(): SyntaxToken? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        if c == NO_ELEMENT { return null }
+        return SyntaxToken{_tree: _tree, _index: c}
+    }
+    const func value(): Expr? {
+        var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Colon, 1, SyntaxKind.Tombstone)
+        return Expr.cast(_tree, c)
+    }
+}
+
 pub struct MacroCallExpr {
     _tree: SyntaxTree
     _index: u32
@@ -4924,6 +4955,7 @@ pub struct Expr {
     @inline const func isRangeExpr(): bool => _tree.kind(_index) == SyntaxKind.RangeExpr
     @inline const func isAsyncExpr(): bool => _tree.kind(_index) == SyntaxKind.AsyncExpr
     @inline const func isSpreadExpr(): bool => _tree.kind(_index) == SyntaxKind.SpreadExpr
+    @inline const func isNamedArg(): bool => _tree.kind(_index) == SyntaxKind.NamedArg
 }
 
 pub struct TypeNode {

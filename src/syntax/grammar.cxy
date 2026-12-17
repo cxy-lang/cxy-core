@@ -885,12 +885,29 @@ func indexExpr(p: Parser, operand: u32): u32 {
     return p.complete(m, SyntaxKind.IndexExpr)
 }
 
+func tupleElem(p: Parser): u32 {
+    if p.at(SyntaxKind.Elipsis) {
+        var m = p.start()
+        p.bump()
+        expression(p, true)
+        return p.complete(m, SyntaxKind.SpreadExpr)
+    }
+    return expression(p, true)
+}
+
 func callArg(p: Parser): u32 {
     if p.at(SyntaxKind.Elipsis) {
         var m = p.start()
         p.bump()
         expression(p, true)
         return p.complete(m, SyntaxKind.SpreadExpr)
+    }
+    if p.at(SyntaxKind.Ident) && p.nthAt(1, SyntaxKind.Colon) {
+        var m = p.start()
+        p.bump()
+        p.bump()
+        expression(p, true)
+        return p.complete(m, SyntaxKind.NamedArg)
     }
     return expression(p, true)
 }
@@ -1185,7 +1202,7 @@ func parenExpr(p: Parser): u32 {
     var m = p.start()
     p.bump()
     var spread = p.at(SyntaxKind.Elipsis)
-    callArg(p)
+    tupleElem(p)
     if !spread && p.eat(SyntaxKind.RParen) {
         return p.complete(m, SyntaxKind.ParenExpr)
     }
@@ -1194,7 +1211,7 @@ func parenExpr(p: Parser): u32 {
             break
         }
         var before = p.position()
-        callArg(p)
+        tupleElem(p)
         p.ensureProgress(before)
     }
     p.expect(SyntaxKind.RParen)
@@ -2581,6 +2598,13 @@ test "sugar phase 3 grammar (expr switch/match, defer!, block catch, catch match
 
 test "sugar phase 4 grammar (struct destructuring, tuple parens, struct update, untyped closures)" {
     var src = String("func f() {\n    const { line, col } = pos\n    var { start: s, end: e, skip: _ } = rng\n    var (a, b) = pair\n    for const (k, v): map {}\n    var c1 = Cfg{ ...base, width: 80 }\n    var c2 = Cfg{ width: 80, ...(&&base) }\n    var f1 = (x) => x > 0\n    var f2 = (x, y) => x + y\n    var f3 = (x, y: i32): bool => x < y\n    var f4 = |&base| (x) => x + base.width\n}\n")
+    var t = parse(String(src.view()))
+    ok!(t.diagnostics().size() == 0)
+    ok!(t.text() == src.view())
+}
+
+test "sugar phase 5 grammar (named call arguments)" {
+    var src = String("func f() {\n    var c = makeClient(\"https://example.com\", followRedirects: true, timeout: 5000)\n    var r = Rect(width: 10, height: 20)\n    var m = obj.run(a, cb: (x) => x + 1, mode: .Fast)\n    var e = IoErr(path: \"/etc/hosts\", code: 404)\n}\n")
     var t = parse(String(src.view()))
     ok!(t.diagnostics().size() == 0)
     ok!(t.text() == src.view())

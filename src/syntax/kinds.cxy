@@ -269,6 +269,7 @@ pub enum SyntaxKind : u16 {
     @str("CallExpr") CallExpr,
     @str("ArgList") ArgList,
     @str("SpreadExpr") SpreadExpr,
+    @str("NamedArg") NamedArg,
     @str("MacroCallExpr") MacroCallExpr,
     @str("PluginActionExpr") PluginActionExpr,
     @str("ClosureExpr") ClosureExpr,
