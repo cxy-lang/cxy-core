@@ -318,7 +318,8 @@ func isExprKind(k: SyntaxKind): bool {
              SyntaxKind.IndexExpr, SyntaxKind.MacroCallExpr, SyntaxKind.CallExpr, SyntaxKind.PluginActionExpr,
              SyntaxKind.Literal, SyntaxKind.SuffixExpr, SyntaxKind.IteratorExpr, SyntaxKind.FStringExpr,
              SyntaxKind.ClosureExpr, SyntaxKind.ParenExpr, SyntaxKind.TupleExpr, SyntaxKind.StructExpr,
-             SyntaxKind.BlockStmt, SyntaxKind.ArrayExpr, SyntaxKind.TypeinfoExpr, SyntaxKind.PathExpr,
+             SyntaxKind.BlockStmt, SyntaxKind.SwitchStmt, SyntaxKind.MatchStmt,
+             SyntaxKind.ArrayExpr, SyntaxKind.TypeinfoExpr, SyntaxKind.PathExpr,
              SyntaxKind.SubstituteExpr, SyntaxKind.XformExpr, SyntaxKind.ModulePathExpr, SyntaxKind.RangeExpr,
              SyntaxKind.AsyncExpr, SyntaxKind.SpreadExpr => return true
         ... => return false
@@ -2485,6 +2486,7 @@ pub struct DeferStmt {
     const func parent(): SyntaxNode? => syntax().parent()
 
     @inline const func isComptime(): bool => hasDirectToken(_tree, _index, SyntaxKind.Hash)
+    @inline const func isErrDefer(): bool => hasDirectToken(_tree, _index, SyntaxKind.LNot)
     const func attrs(): AttributeList? {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.AttributeList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return AttributeList.cast(_tree, c)
@@ -3840,6 +3842,15 @@ pub struct CatchExpr {
     const func parent(): SyntaxNode? => syntax().parent()
 
     @inline const func isDiscard(): bool => hasDirectToken(_tree, _index, SyntaxKind.KwDiscard)
+    @inline const func isMatch(): bool => hasDirectToken(_tree, _index, SyntaxKind.KwMatch)
+    const func cases(): AstList[CaseClause] {
+        var out = Vector[CaseClause]()
+        var idxs = collectChildrenOfKind(_tree, _index, SyntaxKind.CaseClause, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        for (const id, _: idxs) {
+            out.push(CaseClause{_tree: _tree, _index: id})
+        }
+        return AstList[CaseClause]{_elems: &&out}
+    }
     const func expr(): Expr? {
         var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.KwCatch)
         return Expr.cast(_tree, c)

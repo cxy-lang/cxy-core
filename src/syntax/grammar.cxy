@@ -174,7 +174,8 @@ func isEndOfStmt(p: Parser): bool {
              SyntaxKind.KwIf, SyntaxKind.KwElse, SyntaxKind.KwSwitch,
              SyntaxKind.KwMatch, SyntaxKind.KwBreak, SyntaxKind.KwContinue,
              SyntaxKind.KwDefer, SyntaxKind.KwReturn, SyntaxKind.KwDelete,
-             SyntaxKind.KwRaise => return true
+             SyntaxKind.KwRaise, SyntaxKind.KwYield, SyntaxKind.Elipsis,
+             SyntaxKind.KwCase, SyntaxKind.KwDefault, SyntaxKind.Comma => return true
         case SyntaxKind.Hash => {
             var n = p.nth(1)
             return n == SyntaxKind.KwIf || n == SyntaxKind.KwFor || n == SyntaxKind.KwVar
@@ -510,7 +511,8 @@ func xformType(p: Parser): u32 {
 // a[G].b[G]... ; `one` stops after the first segment.
 // `ident!` is a macro call everywhere, types included (stage0 parsePath)
 func path(p: Parser, one: bool, kind: SyntaxKind): u32 {
-    if p.at(SyntaxKind.Ident) && p.nthAt(1, SyntaxKind.LNot) && !p.nthAt(2, SyntaxKind.KwAs) {
+    if p.at(SyntaxKind.Ident) && p.nthAt(1, SyntaxKind.LNot) &&
+       !p.nthAt(2, SyntaxKind.KwAs) && !p.nthAt(2, SyntaxKind.KwIn) {
         var callee = p.start()
         var seg = p.start()
         p.bump()
@@ -633,6 +635,9 @@ func binary(p: Parser, lhsIn: u32, prec: i32, allowStructs: bool): u32 {
             break
         }
         var isNotIn = k == SyntaxKind.LNot && p.nthAt(1, SyntaxKind.KwIn)
+        if k == SyntaxKind.Minus && p.nthAt(1, SyntaxKind.IntLiteral) && p.nthAt(2, SyntaxKind.FatArrow) {
+            break
+        }
         var next = isNotIn ? 6.i32 : binaryPrec(k)
         if next < 0 || next >= prec {
             break
@@ -644,18 +649,23 @@ func binary(p: Parser, lhsIn: u32, prec: i32, allowStructs: bool): u32 {
             k = SyntaxKind.KwIn
         }
         if k == SyntaxKind.KwCatch {
-            if p.eat(SyntaxKind.KwAs) {
-                name(p)
-            }
-            if p.at(SyntaxKind.KwDiscard) {
+            if p.at(SyntaxKind.KwMatch) {
                 p.bump()
-            } else if p.at(SyntaxKind.LBrace) {
-                block(p)
-            } else if p.at(SyntaxKind.KwReturn) || p.at(SyntaxKind.KwBreak) ||
-                      p.at(SyntaxKind.KwContinue) || p.at(SyntaxKind.KwRaise) {
-                statement(p, false)
+                caseBody(p, Ctx.MatchCase)
             } else {
-                binary(p, NONE, next, allowStructs)
+                if p.eat(SyntaxKind.KwAs) {
+                    name(p)
+                }
+                if p.at(SyntaxKind.KwDiscard) {
+                    p.bump()
+                } else if p.at(SyntaxKind.LBrace) {
+                    block(p)
+                } else if p.at(SyntaxKind.KwReturn) || p.at(SyntaxKind.KwBreak) ||
+                          p.at(SyntaxKind.KwContinue) || p.at(SyntaxKind.KwRaise) {
+                    statement(p, false)
+                } else {
+                    binary(p, NONE, next, allowStructs)
+                }
             }
             lhs = p.complete(m, SyntaxKind.CatchExpr)
             continue
@@ -760,6 +770,34 @@ func prefix(p: Parser, allowStructs: bool): u32 {
     return postfixFrom(p, primary(p, allowStructs))
 }
 
+func isSwitchShorthandCaseAhead(p: Parser): bool {
+    if !p.hasNewlineBefore() || !p.at(SyntaxKind.Dot) || !p.nthAt(1, SyntaxKind.Ident) {
+        return false
+    }
+    var k2 = p.nth(2)
+    if k2 == SyntaxKind.FatArrow {
+        return true
+    }
+    if k2 != SyntaxKind.Comma {
+        return false
+    }
+    var off = 3.u32
+    while off < 64 {
+        var tk = p.nth(off)
+        if tk == SyntaxKind.FatArrow {
+            return true
+        }
+        if tk != SyntaxKind.Dot && tk != SyntaxKind.Ident && tk != SyntaxKind.Comma &&
+           tk != SyntaxKind.IntLiteral && tk != SyntaxKind.CharLiteral &&
+           tk != SyntaxKind.StringLiteral && tk != SyntaxKind.DotDot &&
+           tk != SyntaxKind.DotDotEqual && tk != SyntaxKind.Minus {
+            return false
+        }
+        off += 1
+    }
+    return false
+}
+
 func postfixFrom(p: Parser, operand: u32): u32 {
     var lhs = operand
     while lhs != NONE {
@@ -770,7 +808,13 @@ func postfixFrom(p: Parser, operand: u32): u32 {
                 p.bump()
                 return p.complete(m, SyntaxKind.PostfixExpr)
             }
-            case SyntaxKind.Dot, SyntaxKind.OptionalDot, SyntaxKind.BAndDot => lhs = member(p, lhs)
+            case SyntaxKind.Dot => {
+                if isSwitchShorthandCaseAhead(p) {
+                    return lhs
+                }
+                lhs = member(p, lhs)
+            }
+            case SyntaxKind.OptionalDot, SyntaxKind.BAndDot => lhs = member(p, lhs)
             case SyntaxKind.DotLBracket => lhs = indexExpr(p, lhs)
             case SyntaxKind.LNot => {
                 // `!as` is a bit cast; `!in` is negated membership
@@ -881,7 +925,8 @@ func literal(p: Parser): u32 {
     var m = p.start()
     p.bump()
     var lit = p.complete(m, SyntaxKind.Literal)
-    if p.at(SyntaxKind.Dot) && (isPrimitiveType(p.nth(1)) || p.nthAt(1, SyntaxKind.Ident)) {
+    if p.at(SyntaxKind.Dot) && !isSwitchShorthandCaseAhead(p) &&
+       (isPrimitiveType(p.nth(1)) || p.nthAt(1, SyntaxKind.Ident)) {
         var s = p.precede(lit)
         p.bump()
         p.bump()
@@ -927,8 +972,31 @@ func maybeClosure(p: Parser): bool {
 
 // `{}` or `{ x: ...`
 func maybeAnonymousStruct(p: Parser): bool {
-    return (p.nthAt(1, SyntaxKind.Ident) && p.nthAt(2, SyntaxKind.Colon)) ||
-           p.nthAt(1, SyntaxKind.RBrace)
+    return p.at(SyntaxKind.LBrace) &&
+           ((p.nthAt(1, SyntaxKind.Ident) && p.nthAt(2, SyntaxKind.Colon)) ||
+            p.nthAt(1, SyntaxKind.RBrace))
+}
+
+// `{ ... } catch ...` (block expression followed by catch)
+func isBlockFollowedByCatch(p: Parser): bool {
+    if !p.at(SyntaxKind.LBrace) {
+        return false
+    }
+    var depth: i32 = 1
+    var i: u32 = 1
+    while depth > 0 {
+        var k = p.nth(i)
+        if k == SyntaxKind.Eof {
+            return false
+        }
+        if k == SyntaxKind.LBrace {
+            depth += 1
+        } else if k == SyntaxKind.RBrace {
+            depth -= 1
+        }
+        i += 1
+    }
+    return p.nthAt(i, SyntaxKind.KwCatch)
 }
 
 func primary(p: Parser, allowStructs: bool): u32 {
@@ -938,6 +1006,16 @@ func primary(p: Parser, allowStructs: bool): u32 {
     }
     switch (k) {
         case SyntaxKind.KwIterator => return iteratorExpr(p)
+        case SyntaxKind.KwSwitch => {
+            var m = p.start()
+            switchStmt(p)
+            return p.complete(m, SyntaxKind.SwitchStmt)
+        }
+        case SyntaxKind.KwMatch => {
+            var m = p.start()
+            matchStmt(p)
+            return p.complete(m, SyntaxKind.MatchStmt)
+        }
         case SyntaxKind.FStringStart => return fstring(p)
         case SyntaxKind.LParen => {
             if maybeClosure(p) {
@@ -1265,6 +1343,7 @@ func statement(p: Parser, exprOnly: bool): u32 {
         case SyntaxKind.KwWhile => kind = whileStmt(p)
         case SyntaxKind.KwDefer => {
             p.bump()
+            p.eat(SyntaxKind.LNot)
             var isBlock = p.at(SyntaxKind.LBrace)
             expression(p, true)
             if !isBlock {
@@ -1274,7 +1353,8 @@ func statement(p: Parser, exprOnly: bool): u32 {
         }
         case SyntaxKind.KwReturn => {
             p.bump()
-            if !isEndOfStmt(p) {
+            if !isEndOfStmt(p) || p.at(SyntaxKind.KwSwitch) || p.at(SyntaxKind.KwMatch) ||
+               maybeAnonymousStruct(p) || isBlockFollowedByCatch(p) {
                 expression(p, true)
             }
             p.eat(SyntaxKind.Semicolon)
@@ -1298,10 +1378,17 @@ func statement(p: Parser, exprOnly: bool): u32 {
         case SyntaxKind.KwVar, SyntaxKind.KwConst => kind = variable(p, false, false)
         case SyntaxKind.KwFunc => kind = funcDecl(p, false, false)
         case SyntaxKind.LBrace => {
-            // a block statement is the block itself
+            // a block statement is the block itself, unless followed by `catch`
             if !hasPrefix {
                 p.abandon(m)
-                return block(p)
+                var blk = block(p)
+                if p.at(SyntaxKind.KwCatch) {
+                    var caught = binary(p, blk, 100, true)
+                    var em = p.precede(caught)
+                    p.eat(SyntaxKind.Semicolon)
+                    return p.complete(em, SyntaxKind.ExprStmt)
+                }
+                return blk
             }
             block(p)
             kind = SyntaxKind.ExprStmt
@@ -1309,7 +1396,9 @@ func statement(p: Parser, exprOnly: bool): u32 {
         case SyntaxKind.KwAsm => kind = asmStmt(p)
         case SyntaxKind.KwRaise => {
             p.bump()
-            if !isEndOfStmt(p) {
+            var isMatchCaseStart = p.at(SyntaxKind.Ident) &&
+                (p.nthAt(1, SyntaxKind.KwAs) || p.nthAt(1, SyntaxKind.FatArrow))
+            if !isEndOfStmt(p) && !isMatchCaseStart {
                 expression(p, false)
             } else {
                 p.eat(SyntaxKind.Semicolon)
@@ -1494,6 +1583,7 @@ func caseClause(p: Parser, isMatch: bool): u32 {
         if !p.at(SyntaxKind.KwCase) && !p.at(SyntaxKind.KwDefault) &&
            !p.at(SyntaxKind.Elipsis) && !p.at(SyntaxKind.RBrace) {
             statement(p, false)
+            p.eat(SyntaxKind.Comma)
         }
     }
     return p.complete(m, SyntaxKind.CaseClause)
@@ -2338,4 +2428,11 @@ test "trees are lossless" {
     }
     ok!(rebuilt.view() == src.view())
     ok!(tree.span(0).end == <u32>src.size())
+}
+
+test "sugar phase 3 grammar (expr switch/match, defer!, block catch, catch match)" {
+    var src1 = String("func f(s: Sev): strview {\n    var label = switch s {\n        .Off => \"off\".S,\n        .Info, .Warn => \"warn\".S,\n        ... => { yield \"err\".S }\n    }\n    var msg = match r {\n        i32 as n => n\n        string as x => { yield 0 }\n    }\n    defer! close(fd)\n    defer! { rollback() }\n    {\n        a()\n        b()\n    } catch {\n        log()\n    }\n    var port = {\n        var r2 = read()\n        yield parse(r2)\n    } catch 8080\n    read() catch match {\n        IoError as ex => { handle(ex) }\n        PermError as ex => raise\n        ... => {}\n    }\n    return {\n        step1()\n        step2()\n    } catch match {\n        IoError as ex => recover()\n        ... => raise\n    }\n}\n")
+    var t1 = parse(String(src1.view()))
+    ok!(t1.diagnostics().size() == 0)
+    ok!(t1.text() == src1.view())
 }

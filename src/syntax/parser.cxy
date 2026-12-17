@@ -95,6 +95,23 @@ pub class Parser {
         return _tokens.[<i32>_sig.[<i32>at]].end() == _tokens.[<i32>_sig.[<i32>(at + 1)]].start
     }
 
+    // True when trivia between the previous significant token and the current one contains a newline
+    const func hasNewlineBefore(): bool {
+        if _pos == 0 || <u64>_pos >= _sig.size() {
+            return false
+        }
+        var prevEnd = _tokens.[<i32>_sig.[<i32>(_pos - 1)]].end()
+        var curStart = _tokens.[<i32>_sig.[<i32>_pos]].start
+        var i = prevEnd
+        while i < curStart {
+            if _src.[<u64>i] == '\n' {
+                return true
+            }
+            i += 1
+        }
+        return false
+    }
+
     // ------------------------------------------------------------------ consuming
 
     func bump(): void {
