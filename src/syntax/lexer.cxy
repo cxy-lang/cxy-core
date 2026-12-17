@@ -61,6 +61,8 @@ pub class Lexer {
     - _pos: u64 = 0;
     // kind of the previous token, trivia included
     - _last: SyntaxKind = SyntaxKind.Eof;
+    // kind of the previous non-trivia token
+    - _lastSig: SyntaxKind = SyntaxKind.Eof;
     - _modes = Vector[i32]();
 
     func `init`(src: strview, diags: Diagnostics) {
@@ -355,6 +357,9 @@ pub class Lexer {
 
     - func make(kind: SyntaxKind, start: u64): Token {
         _last = kind
+        if !isTrivia(kind) {
+            _lastSig = kind
+        }
         return Token{kind: kind, start: <u32>start, len: <u32>(_pos - start)}
     }
 
@@ -593,6 +598,20 @@ pub class Lexer {
     }
 
     - func lexChar(start: u64): Token {
+        // Loop label: `'outer:` or `break 'outer` / `continue 'outer`
+        if !atEnd() && isIdentStart(_src.[_pos]) {
+            var endPos = _pos + 1
+            while endPos < _src.size() && isIdentChar(_src.[endPos]) {
+                endPos += 1
+            }
+            var hasClosingQuote = endPos < _src.size() && _src.[endPos] == '\''
+            if !hasClosingQuote &&
+               (_lastSig == SyntaxKind.KwBreak || _lastSig == SyntaxKind.KwContinue ||
+                (endPos < _src.size() && _src.[endPos] == ':')) {
+                _pos = endPos
+                return make(SyntaxKind.Label, start)
+            }
+        }
         while !atEnd() && _src.[_pos] != '\'' && _src.[_pos] != '\n' {
             if _src.[_pos] == '\\' {
                 advance(2)

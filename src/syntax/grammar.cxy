@@ -175,7 +175,8 @@ func isEndOfStmt(p: Parser): bool {
              SyntaxKind.KwMatch, SyntaxKind.KwBreak, SyntaxKind.KwContinue,
              SyntaxKind.KwDefer, SyntaxKind.KwReturn, SyntaxKind.KwDelete,
              SyntaxKind.KwRaise, SyntaxKind.KwYield, SyntaxKind.Elipsis,
-             SyntaxKind.KwCase, SyntaxKind.KwDefault, SyntaxKind.Comma => return true
+             SyntaxKind.KwCase, SyntaxKind.KwDefault, SyntaxKind.Comma,
+             SyntaxKind.Label => return true
         case SyntaxKind.Hash => {
             var n = p.nth(1)
             return n == SyntaxKind.KwIf || n == SyntaxKind.KwFor || n == SyntaxKind.KwVar
@@ -1466,6 +1467,17 @@ func statement(p: Parser, exprOnly: bool): u32 {
             p.eat(SyntaxKind.Semicolon)
             kind = SyntaxKind.YieldStmt
         }
+        case SyntaxKind.Label => {
+            p.bump()
+            p.expect(SyntaxKind.Colon)
+            if p.at(SyntaxKind.KwFor) {
+                kind = forStmt(p)
+            } else if p.at(SyntaxKind.KwWhile) {
+                kind = whileStmt(p)
+            } else {
+                p.error(String("expected 'for' or 'while' after loop label"))
+            }
+        }
         case SyntaxKind.KwBreak, SyntaxKind.KwContinue => {
             if p.at(SyntaxKind.KwBreak) {
                 kind = SyntaxKind.BreakStmt
@@ -1473,6 +1485,9 @@ func statement(p: Parser, exprOnly: bool): u32 {
                 kind = SyntaxKind.ContinueStmt
             }
             p.bump()
+            if p.at(SyntaxKind.Label) && !p.nthAt(1, SyntaxKind.Colon) {
+                p.bump()
+            }
             p.eat(SyntaxKind.Semicolon)
         }
         case SyntaxKind.KwVar, SyntaxKind.KwConst => kind = variable(p, false, false)
@@ -2605,6 +2620,13 @@ test "sugar phase 4 grammar (struct destructuring, tuple parens, struct update, 
 
 test "sugar phase 5 grammar (named call arguments)" {
     var src = String("func f() {\n    var c = makeClient(\"https://example.com\", followRedirects: true, timeout: 5000)\n    var r = Rect(width: 10, height: 20)\n    var m = obj.run(a, cb: (x) => x + 1, mode: .Fast)\n    var e = IoErr(path: \"/etc/hosts\", code: 404)\n}\n")
+    var t = parse(String(src.view()))
+    ok!(t.diagnostics().size() == 0)
+    ok!(t.text() == src.view())
+}
+
+test "sugar phase 6 grammar (labeled loops/break/continue, @property, todo!/unreachable!)" {
+    var src = String("class Rect {\n    - _w: i32\n    @property\n    const func width(): i32 => _w\n    @property\n    func width(v: i32): void { _w = v }\n}\nfunc f(): i32 {\n    'outer: for const i: 0..5 {\n        'inner: while true {\n            if i == 2 { continue 'outer }\n            if i == 4 { break 'outer }\n            break 'inner\n        }\n    }\n    var x = switch 1 {\n        1 => 10\n        2 => todo!(\"later\")\n        ... => unreachable!()\n    }\n    return x\n}\n")
     var t = parse(String(src.view()))
     ok!(t.diagnostics().size() == 0)
     ok!(t.text() == src.view())

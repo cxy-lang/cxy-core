@@ -15,6 +15,7 @@ pub enum SyntaxKind : u16 {
     @str("invalid token") Error,  // invalid input; always has a diagnostic
     @str("end of file") Eof,
     @str("identifier") Ident,
+    @str("label") Label,
     @str("integer literal") IntLiteral,
     @str("floating-point literal") FloatLiteral,
     @str("character literal") CharLiteral,  // includes the quotes

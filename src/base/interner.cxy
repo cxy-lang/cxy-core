@@ -359,6 +359,9 @@ pub enum Sym : u32 {
     @str("mk_struct_expr") MkStructExpr,
     @str("mk_tuple_expr") MkTupleExpr,
     @str("map") Map,
+    @str("property") Property,
+    @str("todo") Todo,
+    @str("unreachable") Unreachable,
 }
 
 @inline pub func symName(s: Sym): Name => <Name>s
