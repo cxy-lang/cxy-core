@@ -236,6 +236,8 @@ pub enum SyntaxKind : u16 {
     @str("SwitchStmt") SwitchStmt,
     @str("MatchStmt") MatchStmt,
     @str("CaseClause") CaseClause,
+    @str("EnumPattern") EnumPattern,
+    @str("EnumPatternArg") EnumPatternArg,
     @str("DeferStmt") DeferStmt,
     @str("ReturnStmt") ReturnStmt,
     @str("RaiseStmt") RaiseStmt,

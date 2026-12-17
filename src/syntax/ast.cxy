@@ -290,7 +290,7 @@ func isMemberKind(k: SyntaxKind): bool {
     switch (k) {
         case SyntaxKind.ComptimeIf, SyntaxKind.ComptimeFor, SyntaxKind.ComptimeWhile, SyntaxKind.VarDecl,
              SyntaxKind.ComptimeBlockMember, SyntaxKind.ExprMember, SyntaxKind.FieldDecl, SyntaxKind.FuncDecl,
-             SyntaxKind.MacroDecl, SyntaxKind.TypeAlias, SyntaxKind.StructDecl, SyntaxKind.Annotation,
+             SyntaxKind.MacroDecl, SyntaxKind.TypeAlias, SyntaxKind.StructDecl, SyntaxKind.EnumOption, SyntaxKind.Annotation,
              SyntaxKind.ErrorNode => return true
         ... => return false
     }
@@ -1552,6 +1552,10 @@ pub struct EnumDecl {
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
     }
+    const func genericParams(): GenericParamList? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.GenericParamList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return GenericParamList.cast(_tree, c)
+    }
     const func baseType(): TypeNode? {
         var c = findChildPred(_tree, _index, isTypeNodeKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return TypeNode.cast(_tree, c)
@@ -1590,6 +1594,10 @@ pub struct EnumOption {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
+    }
+    const func params(): ParamList? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.ParamList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return ParamList.cast(_tree, c)
     }
     const func value(): Expr? {
         var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
@@ -2462,6 +2470,10 @@ pub struct CaseClause {
     const func parent(): SyntaxNode? => syntax().parent()
 
     @inline const func isDefault(): bool => hasDirectToken(_tree, _index, SyntaxKind.Elipsis) || hasDirectToken(_tree, _index, SyntaxKind.KwDefault) || hasDirectToken(_tree, _index, SyntaxKind.KwElse)
+    const func enumPattern(): EnumPattern? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.EnumPattern, 0, SyntaxKind.Tombstone, 0, SyntaxKind.FatArrow)
+        return EnumPattern.cast(_tree, c)
+    }
     const func typeNode(): TypeNode? {
         var c = findChildPred(_tree, _index, isTypeNodeKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.FatArrow)
         return TypeNode.cast(_tree, c)
@@ -2488,6 +2500,86 @@ pub struct CaseClause {
             return Stmt.cast(_tree, b)
         }
         return null
+    }
+}
+
+pub struct EnumPattern {
+    _tree: SyntaxTree
+    _index: u32
+
+    @static func canCast(k: SyntaxKind): bool => k == SyntaxKind.EnumPattern
+    @static func cast(tree: SyntaxTree, index: u32): EnumPattern? {
+        if index == NO_ELEMENT || tree.kind(index) != SyntaxKind.EnumPattern { return null }
+        return EnumPattern{_tree: tree, _index: index}
+    }
+    @static func castNode(node: &const SyntaxNode): EnumPattern? => cast(node._tree, node._index)
+    @static func of(tree: SyntaxTree, index: u32) => EnumPattern{_tree: tree, _index: index}
+
+    @inline const func syntax() => SyntaxNode{_tree: _tree, _index: _index}
+    @inline const func kind() => _tree.kind(_index)
+    @inline const func span() => _tree.span(_index)
+    @inline const func text() => _tree.textOf(_index)
+    @inline const func rawTree() => _tree
+    @inline const func rawIndex() => _index
+    const func parent(): SyntaxNode? => syntax().parent()
+
+    @inline const func isImplicit(): bool => hasDirectToken(_tree, _index, SyntaxKind.Dot)
+    @inline const func hasParens(): bool => hasDirectToken(_tree, _index, SyntaxKind.LParen)
+    const func typePath(): PathType? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.PathType, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return PathType.cast(_tree, c)
+    }
+    const func variantName(): SyntaxToken? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.LParen)
+        if c == NO_ELEMENT { return null }
+        return SyntaxToken{_tree: _tree, _index: c}
+    }
+    const func args(): AstList[EnumPatternArg] {
+        var out = Vector[EnumPatternArg]()
+        var idxs = collectChildrenOfKind(_tree, _index, SyntaxKind.EnumPatternArg, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        for (const id, _: idxs) {
+            out.push(EnumPatternArg{_tree: _tree, _index: id})
+        }
+        return AstList[EnumPatternArg]{_elems: &&out}
+    }
+}
+
+pub struct EnumPatternArg {
+    _tree: SyntaxTree
+    _index: u32
+
+    @static func canCast(k: SyntaxKind): bool => k == SyntaxKind.EnumPatternArg
+    @static func cast(tree: SyntaxTree, index: u32): EnumPatternArg? {
+        if index == NO_ELEMENT || tree.kind(index) != SyntaxKind.EnumPatternArg { return null }
+        return EnumPatternArg{_tree: tree, _index: index}
+    }
+    @static func castNode(node: &const SyntaxNode): EnumPatternArg? => cast(node._tree, node._index)
+    @static func of(tree: SyntaxTree, index: u32) => EnumPatternArg{_tree: tree, _index: index}
+
+    @inline const func syntax() => SyntaxNode{_tree: _tree, _index: _index}
+    @inline const func kind() => _tree.kind(_index)
+    @inline const func span() => _tree.span(_index)
+    @inline const func text() => _tree.textOf(_index)
+    @inline const func rawTree() => _tree
+    @inline const func rawIndex() => _index
+    const func parent(): SyntaxNode? => syntax().parent()
+
+    @inline const func hasFieldName(): bool => hasDirectToken(_tree, _index, SyntaxKind.Colon)
+    const func fieldName(): SyntaxToken? {
+        if !hasFieldName() { return null }
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Colon)
+        if c == NO_ELEMENT { return null }
+        return SyntaxToken{_tree: _tree, _index: c}
+    }
+    const func binding(): SyntaxToken? {
+        if hasFieldName() {
+            var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Colon, 1, SyntaxKind.Tombstone)
+            if c == NO_ELEMENT { return null }
+            return SyntaxToken{_tree: _tree, _index: c}
+        }
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        if c == NO_ELEMENT { return null }
+        return SyntaxToken{_tree: _tree, _index: c}
     }
 }
 
@@ -3243,6 +3335,10 @@ pub struct FieldInit {
     }
     const func isMove(): bool {
         return findChildOfKindWindow(_tree, _index, SyntaxKind.LAnd, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone) != NO_ELEMENT
+    }
+    const func params(): ParamList? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.ParamList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return ParamList.cast(_tree, c)
     }
     const func value(): Expr? {
         var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)

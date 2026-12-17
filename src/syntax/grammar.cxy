@@ -538,7 +538,8 @@ func path(p: Parser, one: bool, kind: SyntaxKind): u32 {
             genericArgs(p)
         }
         p.complete(seg, SyntaxKind.PathSegment)
-        if one || !p.at(SyntaxKind.Dot) || !p.nthAt(1, SyntaxKind.Ident) {
+        if one || !p.at(SyntaxKind.Dot) || !p.nthAt(1, SyntaxKind.Ident) ||
+           (kind == SyntaxKind.PathExpr && isSwitchShorthandCaseAhead(p)) {
             break
         }
         p.bump()
@@ -778,6 +779,21 @@ func isSwitchShorthandCaseAhead(p: Parser): bool {
     var k2 = p.nth(2)
     if k2 == SyntaxKind.FatArrow {
         return true
+    }
+    if k2 == SyntaxKind.LParen {
+        var off = 3.u32
+        var depth = 1.i32
+        while off < 64 && depth > 0 {
+            var tk = p.nth(off)
+            if tk == SyntaxKind.Eof { return false }
+            if tk == SyntaxKind.LParen {
+                depth += 1
+            } else if tk == SyntaxKind.RParen {
+                depth -= 1
+            }
+            off += 1
+        }
+        return depth == 0 && (p.nthAt(off, SyntaxKind.FatArrow) || p.nthAt(off, SyntaxKind.Comma))
     }
     if k2 != SyntaxKind.Comma {
         return false
@@ -1689,7 +1705,31 @@ func caseBody(p: Parser, ctx: Ctx): void {
     p.expect(SyntaxKind.RBrace)
 }
 
-// switch: [case] e | default | ... ; match: [case] T [as x] | else | ...
+// Enum pattern arg: `x`, `_`, or `field: x`
+func enumPatternArg(p: Parser): u32 {
+    var m = p.start()
+    name(p)
+    if p.eat(SyntaxKind.Colon) {
+        name(p)
+    }
+    return p.complete(m, SyntaxKind.EnumPatternArg)
+}
+
+// `.Variant[(a, b)]` or `Enum.Variant(a, b)` (when `prefixTy != NONE`)
+func enumPattern(p: Parser, prefixTy: u32): u32 {
+    var m = prefixTy != NONE ? p.precede(prefixTy) : p.start()
+    if prefixTy == NONE {
+        p.expect(SyntaxKind.Dot)
+        name(p)
+    }
+    if p.eat(SyntaxKind.LParen) {
+        commaList(p, SyntaxKind.RParen, enumPatternArg)
+        p.expect(SyntaxKind.RParen)
+    }
+    return p.complete(m, SyntaxKind.EnumPattern)
+}
+
+// switch: [case] e | default | ... ; match: [case] T [as x] | .V[(...)] | E.V(...) | else | ...
 func caseClause(p: Parser, isMatch: bool): u32 {
     var m = p.start()
     var isDefault = p.at(SyntaxKind.Elipsis) ||
@@ -1700,9 +1740,15 @@ func caseClause(p: Parser, isMatch: bool): u32 {
     } else {
         p.eat(SyntaxKind.KwCase)
         if isMatch {
-            parseType(p)
-            if !p.at(SyntaxKind.Comma) && p.eat(SyntaxKind.KwAs) {
-                name(p)
+            if p.at(SyntaxKind.Dot) {
+                enumPattern(p, NONE)
+            } else {
+                var tyM = parseType(p)
+                if p.at(SyntaxKind.LParen) {
+                    enumPattern(p, tyM)
+                } else if !p.at(SyntaxKind.Comma) && p.eat(SyntaxKind.KwAs) {
+                    name(p)
+                }
             }
         } else {
             expression(p, false)
@@ -2007,27 +2053,73 @@ func interfaceDecl(p: Parser): SyntaxKind {
     return SyntaxKind.InterfaceDecl
 }
 
-func enumOption(p: Parser): u32 {
+func enumPayloadParam(p: Parser): u32 {
+    var m = p.start()
+    if p.at(SyntaxKind.Ident) && p.nthAt(1, SyntaxKind.Colon) {
+        name(p)
+        p.bump()
+        parseType(p)
+    } else {
+        parseType(p)
+    }
+    if p.eat(SyntaxKind.Assign) {
+        expression(p, false)
+    }
+    return p.complete(m, SyntaxKind.Param)
+}
+
+func enumPayloadParamList(p: Parser): u32 {
+    var m = p.start()
+    p.expect(SyntaxKind.LParen)
+    commaList(p, SyntaxKind.RParen, enumPayloadParam)
+    p.expect(SyntaxKind.RParen)
+    return p.complete(m, SyntaxKind.ParamList)
+}
+
+func enumMember(p: Parser): void {
     var m = p.start()
     if p.at(SyntaxKind.At) {
         attributes(p)
     }
+    var k = p.current()
+    if k == SyntaxKind.KwFunc || k == SyntaxKind.KwConst || k == SyntaxKind.KwAsync ||
+       k == SyntaxKind.Minus || k == SyntaxKind.KwType || k == SyntaxKind.KwPub {
+        p.eat(SyntaxKind.Minus)
+        p.eat(SyntaxKind.KwPub)
+        p.eat(SyntaxKind.KwConst)
+        if p.at(SyntaxKind.KwType) {
+            p.complete(m, typeAlias(p, false))
+        } else {
+            p.complete(m, funcDecl(p, true, false))
+        }
+        return
+    }
     name(p)
-    if p.eat(SyntaxKind.Assign) {
+    if p.at(SyntaxKind.LParen) {
+        enumPayloadParamList(p)
+    } else if p.eat(SyntaxKind.Assign) {
         expression(p, false)
     }
-    return p.complete(m, SyntaxKind.EnumOption)
+    p.complete(m, SyntaxKind.EnumOption)
+    p.eat(SyntaxKind.Comma)
 }
 
 func enumDecl(p: Parser): SyntaxKind {
     p.bump()
     name(p)
+    if p.at(SyntaxKind.LBracket) {
+        genericParams(p, false)
+    }
     if p.eat(SyntaxKind.Colon) {
         parseType(p)
     }
     var m = p.start()
     p.expect(SyntaxKind.LBrace)
-    commaList(p, SyntaxKind.RBrace, enumOption)
+    while !p.at(SyntaxKind.RBrace) && !p.atEof() {
+        var before = p.position()
+        enumMember(p)
+        p.ensureProgress(before)
+    }
     p.expect(SyntaxKind.RBrace)
     p.complete(m, SyntaxKind.MemberList)
     return SyntaxKind.EnumDecl
@@ -2640,6 +2732,13 @@ test "sugar phase 6 grammar (labeled loops/break/continue, @property, todo!/unre
 
 test "sugar phase 7 grammar (raw strings, multiline f-strings, expr if, ?.[], @distinct type)" {
     var src = String("@distinct type UserId = u64\n@distinct pub type OrgId = u64\nfunc f(score: i32, arr: [i32]?): i32 {\n    const re = r\"^\\d+$\"\n    const q = r#\"has \"quotes\" and \\n\"#\n    var sql = \"\"\"\n        SELECT id\n        FROM users\n        \"\"\"\n    var html = f\"\"\"\n        <div>{score}</div>\n        \"\"\"\n    var x = arr?.[0]\n    var level = if score >= 90 {\n        yield 1\n    } else if score >= 80 {\n        yield 2\n    } else {\n        yield 3\n    }\n    var distinct = 1\n    return level + distinct\n}\n")
+    var t = parse(String(src.view()))
+    ok!(t.diagnostics().size() == 0)
+    ok!(t.text() == src.view())
+}
+
+test "payload enum grammar (variants, named payloads, generics, methods, match patterns)" {
+    var src = String("enum Token : u8 {\n    Eof,\n    Int(i64),\n    Ident(strview),\n    Error(msg: String, line: i32),\n\n    const func isEof(): bool => match this {\n        .Eof => true\n        ... => false\n    }\n}\n\nenum Outcome[T, E] {\n    Ok(T),\n    Err(E),\n    @property const func isOk(): bool => match this {\n        .Ok(_) => true\n        .Err(_) => false\n    }\n}\n\nfunc describe(t: Token): String {\n    var t1 = Token.Int(42)\n    var t2: Token = .Error(line: 12, msg: \"bad\".S)\n    var t3: Token = .Eof\n    return match t {\n        .Eof => \"eof\".S\n        .Int(n) => f\"int:{n}\"\n        .Ident(s) => f\"id:{s}\"\n        Token.Error(msg: m, line: l) => f\"err@{l}:{m}\"\n    }\n}\n")
     var t = parse(String(src.view()))
     ok!(t.diagnostics().size() == 0)
     ok!(t.text() == src.view())
