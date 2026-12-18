@@ -272,6 +272,8 @@ func isVarDeclOrExprKind(k: SyntaxKind): bool => k == SyntaxKind.VarDecl || isEx
 
 func isStmtOrExprKind(k: SyntaxKind): bool => isStmtKind(k) || isExprKind(k)
 
+func isGenericBoundOrTypeKind(k: SyntaxKind): bool => k == SyntaxKind.GenericBound || isTypeNodeKind(k)
+
 // ====================================================================== predicates
 
 func isItemKind(k: SyntaxKind): bool {
@@ -957,6 +959,10 @@ pub struct FuncDecl {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.RetType, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return RetType.cast(_tree, c)
     }
+    const func whereClause(): WhereClause? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.WhereClause, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return WhereClause.cast(_tree, c)
+    }
     const func bodyExpr(): Expr? {
         var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.FatArrow, 1, SyntaxKind.Tombstone)
         return Expr.cast(_tree, c)
@@ -1052,6 +1058,11 @@ pub struct GenericParam {
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
     }
+    const func bound(): SyntaxNode? {
+        var c = findChildPred(_tree, _index, isGenericBoundOrTypeKind, 0, SyntaxKind.Colon, 1, SyntaxKind.Assign)
+        if c == NO_ELEMENT { return null }
+        return SyntaxNode{_tree: _tree, _index: c}
+    }
     const func constraints(): AstList[PathType] {
         var out = Vector[PathType]()
         var idxs = collectChildrenOfKind(_tree, _index, SyntaxKind.PathType, SyntaxKind.Colon, 1, SyntaxKind.Assign)
@@ -1064,9 +1075,78 @@ pub struct GenericParam {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.PathType, 0, SyntaxKind.Assign, 1, SyntaxKind.Tombstone)
         return PathType.cast(_tree, c)
     }
+    const func defaultTypeNode(): TypeNode? {
+        var c = findChildPred(_tree, _index, isTypeNodeKind, 0, SyntaxKind.Assign, 1, SyntaxKind.Tombstone)
+        return TypeNode.cast(_tree, c)
+    }
     const func defaultLit(): Literal? {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Literal, 0, SyntaxKind.Assign, 1, SyntaxKind.Tombstone)
         return Literal.cast(_tree, c)
+    }
+}
+
+pub struct GenericBound {
+    _tree: SyntaxTree
+    _index: u32
+
+    @static func canCast(k: SyntaxKind): bool => k == SyntaxKind.GenericBound
+    @static func cast(tree: SyntaxTree, index: u32): GenericBound? {
+        if index == NO_ELEMENT || tree.kind(index) != SyntaxKind.GenericBound { return null }
+        return GenericBound{_tree: tree, _index: index}
+    }
+    @static func castNode(node: &const SyntaxNode): GenericBound? => cast(node._tree, node._index)
+    @static func of(tree: SyntaxTree, index: u32) => GenericBound{_tree: tree, _index: index}
+
+    @inline const func syntax() => SyntaxNode{_tree: _tree, _index: _index}
+    @inline const func kind() => _tree.kind(_index)
+    @inline const func span() => _tree.span(_index)
+    @inline const func text() => _tree.textOf(_index)
+    @inline const func rawTree() => _tree
+    @inline const func rawIndex() => _index
+    const func parent(): SyntaxNode? => syntax().parent()
+
+    @inline const func isNot(): bool => hasDirectToken(_tree, _index, SyntaxKind.LNot)
+    @inline const func isGroup(): bool => hasDirectToken(_tree, _index, SyntaxKind.LParen)
+    @inline const func isAnd(): bool => hasDirectToken(_tree, _index, SyntaxKind.Plus)
+    @inline const func isOr(): bool => hasDirectToken(_tree, _index, SyntaxKind.BOr)
+    const func inner(): SyntaxNode? {
+        var c = findChildPred(_tree, _index, isGenericBoundOrTypeKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        if c == NO_ELEMENT { return null }
+        return SyntaxNode{_tree: _tree, _index: c}
+    }
+    const func operands(): AstList[SyntaxNode] {
+        var out = Vector[SyntaxNode]()
+        var idxs = collectChildrenPred(_tree, _index, isGenericBoundOrTypeKind, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        for (const id, _: idxs) {
+            out.push(SyntaxNode{_tree: _tree, _index: id})
+        }
+        return AstList[SyntaxNode]{_elems: &&out}
+    }
+}
+
+pub struct WhereClause {
+    _tree: SyntaxTree
+    _index: u32
+
+    @static func canCast(k: SyntaxKind): bool => k == SyntaxKind.WhereClause
+    @static func cast(tree: SyntaxTree, index: u32): WhereClause? {
+        if index == NO_ELEMENT || tree.kind(index) != SyntaxKind.WhereClause { return null }
+        return WhereClause{_tree: tree, _index: index}
+    }
+    @static func castNode(node: &const SyntaxNode): WhereClause? => cast(node._tree, node._index)
+    @static func of(tree: SyntaxTree, index: u32) => WhereClause{_tree: tree, _index: index}
+
+    @inline const func syntax() => SyntaxNode{_tree: _tree, _index: _index}
+    @inline const func kind() => _tree.kind(_index)
+    @inline const func span() => _tree.span(_index)
+    @inline const func text() => _tree.textOf(_index)
+    @inline const func rawTree() => _tree
+    @inline const func rawIndex() => _index
+    const func parent(): SyntaxNode? => syntax().parent()
+
+    const func expr(): Expr? {
+        var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return Expr.cast(_tree, c)
     }
 }
 
@@ -1208,6 +1288,10 @@ pub struct StructDecl {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.InheritanceList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return InheritanceList.cast(_tree, c)
     }
+    const func whereClause(): WhereClause? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.WhereClause, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return WhereClause.cast(_tree, c)
+    }
     const func members(): MemberList? {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.MemberList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return MemberList.cast(_tree, c)
@@ -1251,6 +1335,10 @@ pub struct ClassDecl {
     const func inheritance(): InheritanceList? {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.InheritanceList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return InheritanceList.cast(_tree, c)
+    }
+    const func whereClause(): WhereClause? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.WhereClause, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return WhereClause.cast(_tree, c)
     }
     const func members(): MemberList? {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.MemberList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
@@ -1516,6 +1604,10 @@ pub struct InterfaceDecl {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.GenericParamList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return GenericParamList.cast(_tree, c)
     }
+    const func whereClause(): WhereClause? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.WhereClause, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return WhereClause.cast(_tree, c)
+    }
     const func members(): MemberList? {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.MemberList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return MemberList.cast(_tree, c)
@@ -1559,6 +1651,10 @@ pub struct EnumDecl {
     const func baseType(): TypeNode? {
         var c = findChildPred(_tree, _index, isTypeNodeKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return TypeNode.cast(_tree, c)
+    }
+    const func whereClause(): WhereClause? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.WhereClause, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return WhereClause.cast(_tree, c)
     }
     const func members(): MemberList? {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.MemberList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
@@ -1637,6 +1733,10 @@ pub struct ExtendDecl {
     const func targetType(): TypeNode? {
         var c = findChildPred(_tree, _index, isTypeNodeKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.MemberList)
         return TypeNode.cast(_tree, c)
+    }
+    const func whereClause(): WhereClause? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.WhereClause, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return WhereClause.cast(_tree, c)
     }
     const func members(): MemberList? {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.MemberList, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
@@ -3984,6 +4084,10 @@ pub struct ClosureExpr {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.RetType, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return RetType.cast(_tree, c)
     }
+    const func whereClause(): WhereClause? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.WhereClause, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return WhereClause.cast(_tree, c)
+    }
     const func body(): Expr? {
         var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return Expr.cast(_tree, c)
@@ -4672,6 +4776,10 @@ pub struct FuncType {
     const func retType(): RetType? {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.RetType, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         return RetType.cast(_tree, c)
+    }
+    const func whereClause(): WhereClause? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.WhereClause, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return WhereClause.cast(_tree, c)
     }
 }
 

@@ -451,7 +451,69 @@ func retType(p: Parser): u32 {
     return p.complete(m, SyntaxKind.RetType)
 }
 
-// `[ [...]Name[: Constraint | ...][= Default], ... ]`
+// Generic bound expression: `A | B`, `A + B`, `!A`, `(A)`, `Type` / `Path`
+func genericBoundUnary(p: Parser): u32 {
+    if p.at(SyntaxKind.LNot) {
+        var m = p.start()
+        p.bump()
+        genericBoundUnary(p)
+        return p.complete(m, SyntaxKind.GenericBound)
+    }
+    if p.at(SyntaxKind.LParen) {
+        var m = p.start()
+        p.bump()
+        genericBoundOr(p)
+        p.expect(SyntaxKind.RParen)
+        return p.complete(m, SyntaxKind.GenericBound)
+    }
+    var k = p.current()
+    if isPrimitiveType(k) || k == SyntaxKind.KwVoid || k == SyntaxKind.KwString || k == SyntaxKind.KwAuto ||
+       k == SyntaxKind.BXor || k == SyntaxKind.LBracket ||
+       k == SyntaxKind.BAnd || k == SyntaxKind.KwConst {
+        return typeImpl(p, true)
+    }
+    return path(p, false, SyntaxKind.PathType)
+}
+
+func genericBoundAnd(p: Parser): u32 {
+    var lhs = genericBoundUnary(p)
+    if !p.at(SyntaxKind.Plus) {
+        return lhs
+    }
+    var m = p.precede(lhs)
+    while p.eat(SyntaxKind.Plus) {
+        var before = p.position()
+        genericBoundUnary(p)
+        p.ensureProgress(before)
+    }
+    return p.complete(m, SyntaxKind.GenericBound)
+}
+
+func genericBoundOr(p: Parser): u32 {
+    var lhs = genericBoundAnd(p)
+    if !p.at(SyntaxKind.BOr) {
+        return lhs
+    }
+    var m = p.precede(lhs)
+    while p.eat(SyntaxKind.BOr) {
+        var before = p.position()
+        genericBoundAnd(p)
+        p.ensureProgress(before)
+    }
+    return p.complete(m, SyntaxKind.GenericBound)
+}
+
+func atWhereClause(p: Parser): bool =>
+    p.at(SyntaxKind.Ident) && p.nthText(0) == "where".s
+
+func whereClause(p: Parser): u32 {
+    var m = p.start()
+    p.bump()
+    expression(p, false)
+    return p.complete(m, SyntaxKind.WhereClause)
+}
+
+// `[ [...]Name[: Bound][= Default], ... ]`
 func genericParams(p: Parser, isFunc: bool): u32 {
     var m = p.start()
     p.bump()
@@ -463,10 +525,7 @@ func genericParams(p: Parser, isFunc: bool): u32 {
         }
         name(p)
         if p.eat(SyntaxKind.Colon) {
-            path(p, false, SyntaxKind.PathType)
-            while p.eat(SyntaxKind.BOr) {
-                path(p, false, SyntaxKind.PathType)
-            }
+            genericBoundOr(p)
         }
         if p.eat(SyntaxKind.Assign) {
             var dk = p.current()
@@ -474,8 +533,14 @@ func genericParams(p: Parser, isFunc: bool): u32 {
                dk == SyntaxKind.StringLiteral || dk == SyntaxKind.CharLiteral ||
                dk == SyntaxKind.KwTrue || dk == SyntaxKind.KwFalse {
                 literal(p)
+            } else if dk == SyntaxKind.Minus &&
+                      (p.nthAt(1, SyntaxKind.IntLiteral) || p.nthAt(1, SyntaxKind.FloatLiteral)) {
+                var pm = p.start()
+                p.bump()
+                literal(p)
+                p.complete(pm, SyntaxKind.PrefixExpr)
             } else {
-                path(p, false, SyntaxKind.PathType)
+                parseType(p)
             }
         }
         p.complete(g, SyntaxKind.GenericParam)
@@ -511,7 +576,7 @@ func xformType(p: Parser): u32 {
 
 // a[G].b[G]... ; `one` stops after the first segment.
 // `ident!` is a macro call everywhere, types included (stage0 parsePath)
-func path(p: Parser, one: bool, kind: SyntaxKind): u32 {
+func path(p: Parser, one: bool, kind: SyntaxKind, allowMacroBlock: bool = true): u32 {
     if p.at(SyntaxKind.Ident) && p.nthAt(1, SyntaxKind.LNot) &&
        !p.nthAt(2, SyntaxKind.KwAs) && !p.nthAt(2, SyntaxKind.KwIn) {
         var callee = p.start()
@@ -521,7 +586,7 @@ func path(p: Parser, one: bool, kind: SyntaxKind): u32 {
         var c = p.complete(callee, SyntaxKind.PathExpr)
         var m = p.precede(c)
         p.bump()
-        macroArgs(p)
+        macroArgs(p, allowMacroBlock)
         return p.complete(m, SyntaxKind.MacroCallExpr)
     }
     var m = p.start()
@@ -784,7 +849,7 @@ func prefix(p: Parser, allowStructs: bool): u32 {
         prefix(p, allowStructs)
         return p.complete(m, SyntaxKind.PrefixExpr)
     }
-    return postfixFrom(p, primary(p, allowStructs))
+    return postfixFrom(p, primary(p, allowStructs), allowStructs)
 }
 
 func isSwitchShorthandCaseAhead(p: Parser): bool {
@@ -836,7 +901,7 @@ func isSwitchShorthandCaseAhead(p: Parser): bool {
     return false
 }
 
-func postfixFrom(p: Parser, operand: u32): u32 {
+func postfixFrom(p: Parser, operand: u32, allowMacroBlock: bool = true): u32 {
     var lhs = operand
     while lhs != NONE {
         var k = p.current()
@@ -861,7 +926,7 @@ func postfixFrom(p: Parser, operand: u32): u32 {
                 }
                 var m = p.precede(lhs)
                 p.bump()
-                macroArgs(p)
+                macroArgs(p, allowMacroBlock)
                 lhs = p.complete(m, SyntaxKind.MacroCallExpr)
             }
             case SyntaxKind.LParen => {
@@ -961,7 +1026,7 @@ func argList(p: Parser): u32 {
 func expressionWithStructs(p: Parser): u32 => expression(p, true)
 
 // `(args)` then an optional `{ block }` argument
-func macroArgs(p: Parser): void {
+func macroArgs(p: Parser, allowBlock: bool = true): void {
     if p.at(SyntaxKind.LParen) {
         var m = p.start()
         p.bump()
@@ -969,7 +1034,7 @@ func macroArgs(p: Parser): void {
         p.expect(SyntaxKind.RParen)
         p.complete(m, SyntaxKind.ArgList)
     }
-    if p.at(SyntaxKind.LBrace) {
+    if allowBlock && p.at(SyntaxKind.LBrace) {
         block(p)
     }
 }
@@ -1186,7 +1251,7 @@ func primary(p: Parser, allowStructs: bool): u32 {
         case SyntaxKind.Substitute => return substitute(p)
         case SyntaxKind.Quote => return xformExpr(p, allowStructs)
         case SyntaxKind.Ident, SyntaxKind.KwThis, SyntaxKind.KwThisClass, SyntaxKind.KwSuper => {
-            var pathM = path(p, false, SyntaxKind.PathExpr)
+            var pathM = path(p, false, SyntaxKind.PathExpr, allowStructs)
             if allowStructs && p.at(SyntaxKind.LBrace) {
                 return structExpr(p, pathM)
             }
@@ -1974,6 +2039,9 @@ func funcDecl(p: Parser, isMember: bool, bodyOptional: bool): SyntaxKind {
     if p.eat(SyntaxKind.Colon) {
         retType(p)
     }
+    if atWhereClause(p) {
+        whereClause(p)
+    }
     if p.eat(SyntaxKind.FatArrow) {
         expression(p, true)
         p.eat(SyntaxKind.Semicolon)
@@ -2040,6 +2108,9 @@ func classOrStructDecl(p: Parser, isExtern: bool): SyntaxKind {
             }
             p.complete(inh, SyntaxKind.InheritanceList)
         }
+        if atWhereClause(p) {
+            whereClause(p)
+        }
     }
     if !isExtern || p.at(SyntaxKind.LBrace) {
         memberList(p, Ctx.Member)
@@ -2073,6 +2144,9 @@ func interfaceDecl(p: Parser): SyntaxKind {
     name(p)
     if p.at(SyntaxKind.LBracket) {
         genericParams(p, false)
+    }
+    if atWhereClause(p) {
+        whereClause(p)
     }
     memberList(p, Ctx.InterfaceMember)
     return SyntaxKind.InterfaceDecl
@@ -2138,6 +2212,9 @@ func enumDecl(p: Parser): SyntaxKind {
     if p.eat(SyntaxKind.Colon) {
         parseType(p)
     }
+    if atWhereClause(p) {
+        whereClause(p)
+    }
     var m = p.start()
     p.expect(SyntaxKind.LBrace)
     while !p.at(SyntaxKind.RBrace) && !p.atEof() {
@@ -2170,6 +2247,9 @@ func extendDecl(p: Parser): SyntaxKind {
         genericParams(p, false)
     }
     parseType(p)
+    if atWhereClause(p) {
+        whereClause(p)
+    }
     memberList(p, Ctx.Member)
     return SyntaxKind.ExtendDecl
 }
@@ -2810,6 +2890,13 @@ test "payload enum grammar (variants, named payloads, generics, methods, match p
 
 test "extend extension methods grammar (concrete, generic, primitive, slice, identifier safety)" {
     var src = String("pub extend strview {\n    const func isBlank(): bool => this.trim().empty()\n    @property const func len32(): i32 => <i32>this.size()\n}\nextend i32 {\n    const func doubled(): i32 => this * 2\n}\nextend [i32] {\n    const func firstOr(def: i32): i32 => len!(this) > 0 ? this.[0] : def\n}\npub extend[T] Vector[T] {\n    const func isEmpty(): bool => this.size() == 0\n}\nfunc f(): i32 {\n    var extend = 42\n    return extend\n}\n")
+    var t = parse(String(src.view()))
+    ok!(t.diagnostics().size() == 0)
+    ok!(t.text() == src.view())
+}
+
+test "generic contracts and contextual where clause grammar (Phase 9C)" {
+    var src = String("func describe[T: Named + Measurable](x: &const T): String => x.name()\nfunc fmtVal[T: string | i32 | f64 = i32](v: T): i32 => 0\nfunc nonPtr[T: !isPointer + (isStruct | isEnum)](x: T) {}\nstruct Store[T: isStruct + isCopyable] where sizeof!(#T) <= 64 { v: T }\npub extend[T: Named + Measurable] Vector[T] where T.isCopyable {\n    const func firstLabel(): String => \"ok\".S\n}\nfunc copyInto[Src, Dst](src: &const Src, dst: &Dst)\n    where sizeof!(#Src) == sizeof!(#Dst) && Dst.isCopyable\n{\n    var where = 1\n}\n")
     var t = parse(String(src.view()))
     ok!(t.diagnostics().size() == 0)
     ok!(t.text() == src.view())
