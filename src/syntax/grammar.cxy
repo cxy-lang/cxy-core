@@ -673,7 +673,18 @@ func binary(p: Parser, lhsIn: u32, prec: i32, allowStructs: bool): u32 {
             continue
         }
         if k == SyntaxKind.KwIs && !p.at(SyntaxKind.Hash) {
-            parseType(p)
+            if p.at(SyntaxKind.Dot) {
+                var im = p.start()
+                p.bump()
+                if p.at(SyntaxKind.Substitute) {
+                    substitute(p)
+                } else {
+                    name(p)
+                }
+                p.complete(im, SyntaxKind.ImplicitMemberExpr)
+            } else {
+                parseType(p)
+            }
         } else if k == SyntaxKind.KwIn {
             var rhsNode = binary(p, NONE, next, allowStructs)
             if rhsNode != NONE && (p.at(SyntaxKind.DotDot) || p.at(SyntaxKind.DotDotEqual)) {
@@ -731,10 +742,14 @@ func castFrom(p: Parser, operand: u32): u32 {
 
 func prefix(p: Parser, allowStructs: bool): u32 {
     var k = p.current()
-    if k == SyntaxKind.Dot && p.nthAt(1, SyntaxKind.Ident) {
+    if k == SyntaxKind.Dot && (p.nthAt(1, SyntaxKind.Ident) || p.nthAt(1, SyntaxKind.Substitute)) {
         var m = p.start()
         p.bump()
-        p.bump()
+        if p.at(SyntaxKind.Substitute) {
+            substitute(p)
+        } else {
+            p.bump()
+        }
         return postfixFrom(p, p.complete(m, SyntaxKind.ImplicitMemberExpr))
     }
     if k == SyntaxKind.KwDefined {
@@ -773,7 +788,13 @@ func prefix(p: Parser, allowStructs: bool): u32 {
 }
 
 func isSwitchShorthandCaseAhead(p: Parser): bool {
-    if !p.hasNewlineBefore() || !p.at(SyntaxKind.Dot) || !p.nthAt(1, SyntaxKind.Ident) {
+    if !p.hasNewlineBefore() || !p.at(SyntaxKind.Dot) {
+        return false
+    }
+    if p.nthAt(1, SyntaxKind.Substitute) {
+        return true
+    }
+    if !p.nthAt(1, SyntaxKind.Ident) {
         return false
     }
     var k2 = p.nth(2)
@@ -1715,12 +1736,16 @@ func enumPatternArg(p: Parser): u32 {
     return p.complete(m, SyntaxKind.EnumPatternArg)
 }
 
-// `.Variant[(a, b)]` or `Enum.Variant(a, b)` (when `prefixTy != NONE`)
+// `.Variant[(a, b)]` or `.#{V.name}[(a, b)]` or `Enum.Variant(a, b)` (when `prefixTy != NONE`)
 func enumPattern(p: Parser, prefixTy: u32): u32 {
     var m = prefixTy != NONE ? p.precede(prefixTy) : p.start()
     if prefixTy == NONE {
         p.expect(SyntaxKind.Dot)
-        name(p)
+        if p.at(SyntaxKind.Substitute) {
+            substitute(p)
+        } else {
+            name(p)
+        }
     }
     if p.eat(SyntaxKind.LParen) {
         commaList(p, SyntaxKind.RParen, enumPatternArg)

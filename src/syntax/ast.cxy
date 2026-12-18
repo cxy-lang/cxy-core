@@ -2573,6 +2573,10 @@ pub struct EnumPattern {
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
     }
+    const func substitute(): SubstituteExpr? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.SubstituteExpr, 0, SyntaxKind.Tombstone, 0, SyntaxKind.LParen)
+        return SubstituteExpr.cast(_tree, c)
+    }
     const func args(): AstList[EnumPatternArg] {
         var out = Vector[EnumPatternArg]()
         var idxs = collectChildrenOfKind(_tree, _index, SyntaxKind.EnumPatternArg, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
@@ -3706,6 +3710,10 @@ pub struct ImplicitMemberExpr {
         var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
+    }
+    const func substitute(): SubstituteExpr? {
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.SubstituteExpr, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        return SubstituteExpr.cast(_tree, c)
     }
 }
 
