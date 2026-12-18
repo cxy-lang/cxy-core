@@ -436,7 +436,11 @@ pub class Lexer {
                 _modes.pop()
                 return make(SyntaxKind.FStringEnd, start)
             }
-            if c == '{' && peek(1) != '{' {
+            if c == '{' {
+                if peek(1) == '{' {
+                    _pos += 2
+                    continue
+                }
                 if _pos > start {
                     return make(SyntaxKind.FStringText, start)
                 }
@@ -817,10 +821,13 @@ test "f-strings" {
         SyntaxKind.FStringStart, SyntaxKind.FStringExprOpen, SyntaxKind.Ident,
         SyntaxKind.FStringExprClose, SyntaxKind.FStringEnd,
         SyntaxKind.FStringExprClose, SyntaxKind.FStringEnd]))
-    // `{{` keeps the first brace as text
-    ok!(kindsAre("f\"a{{x}\"", [
+    // `{{` and `}}` escape literal braces inside f-string text
+    ok!(kindsAre("f\"a{{x}}\"", [
+        SyntaxKind.FStringStart, SyntaxKind.FStringText, SyntaxKind.FStringEnd]))
+    ok!(kindsAre("f\"a{{{x}}}\"", [
         SyntaxKind.FStringStart, SyntaxKind.FStringText, SyntaxKind.FStringExprOpen,
-        SyntaxKind.Ident, SyntaxKind.FStringExprClose, SyntaxKind.FStringEnd]))
+        SyntaxKind.Ident, SyntaxKind.FStringExprClose, SyntaxKind.FStringText,
+        SyntaxKind.FStringEnd]))
     ok!(diagCount("f\"abc") == 1)
     ok!(diagCount("f\"a{x") == 1)
 }

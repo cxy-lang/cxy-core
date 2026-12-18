@@ -173,6 +173,33 @@ pub func unescapeString(inner: strview): String {
     return &&out
 }
 
+// Unescape an f-string text chunk: handles standard backslash escapes plus `{{`/`}}` literal braces.
+pub func unescapeFStringText(inner: strview): String {
+    var out = String()
+    var i = 0.u64
+    while i < inner.size() {
+        var c = inner.[i]
+        if c == '\\' && i + 1 < inner.size() {
+            var dec = decodeEscapeFull(inner, i, false)
+            if dec.2 {
+                out << <char>dec.0
+                i += dec.1
+            } else {
+                out << '\\'
+                i += 1
+            }
+        } else if (c == '{' && i + 1 < inner.size() && inner.[i + 1] == '{') ||
+                  (c == '}' && i + 1 < inner.size() && inner.[i + 1] == '}') {
+            out << c
+            i += 2
+        } else {
+            out << c
+            i += 1
+        }
+    }
+    return &&out
+}
+
 // Compute dedent indentation and strip leading/trailing delimiter newlines for multi-line `"""..."""`.
 pub func dedentMultiline(inner: strview): String {
     var hasNl = false
@@ -220,14 +247,14 @@ pub func dedentMultiline(inner: strview): String {
         if allSpace {
             indent = end - (lastNl + 1)
             hasClosingIndent = true
-            // Strip the closing-line newline + indent when either opening had a newline or closing was indented
-            if hadLeadingNl || indent > 0 {
+            // Strip the closing-line newline + indent only when the closing `"""` is indented.
+            // Column-0 closing `"""` preserves the trailing newline of the last content line (Stage 0 parity).
+            if indent > 0 {
                 end = lastNl
                 if end > start && inner.[end - 1] == '\r' {
                     end -= 1
                 }
             } else {
-                // Keep exact trailing newline for legacy `"""line1\n"""` (col-0 closing, no leading newline)
                 end = lastNl + 1
             }
         }
