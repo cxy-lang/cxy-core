@@ -1713,9 +1713,7 @@ module.exports = grammar({
         0,
         seq(
           field("condition", $._expression),
-          "?",
-          field("consequence", $._expression),
-          ":",
+          choice(seq("?", field("consequence", $._expression), ":"), "?:"),
           field("alternative", $._expression),
         ),
       ),
