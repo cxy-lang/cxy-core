@@ -334,6 +334,10 @@
         "named": true
       },
       {
+        "type": "const_type",
+        "named": true
+      },
+      {
         "type": "error_type",
         "named": true
       },
@@ -1368,6 +1372,22 @@
         "types": [
           {
             "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "const_type",
+    "named": true,
+    "fields": {
+      "inner": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_type",
             "named": true
           }
         ]

@@ -4339,6 +4339,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "const_type"
+        },
+        {
+          "type": "SYMBOL",
           "name": "comptime_expand"
         },
         {
@@ -4672,6 +4676,27 @@
           }
         }
       ]
+    },
+    "const_type": {
+      "type": "PREC_RIGHT",
+      "value": 3,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "const"
+          },
+          {
+            "type": "FIELD",
+            "name": "inner",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_type"
+            }
+          }
+        ]
+      }
     },
     "reference_type": {
       "type": "SEQ",
