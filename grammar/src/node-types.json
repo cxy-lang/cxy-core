@@ -4,6 +4,10 @@
     "named": true,
     "subtypes": [
       {
+        "type": "anonymous_struct_expression",
+        "named": true
+      },
+      {
         "type": "array_expression",
         "named": true
       },
@@ -415,6 +419,21 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "anonymous_struct_expression",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "field_initializer",
+          "named": true
+        }
+      ]
     }
   },
   {

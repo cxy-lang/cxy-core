@@ -1180,6 +1180,7 @@ module.exports = grammar({
         $.pointer_index_expression,
         $.implicit_member_expression,
         $.struct_expression,
+        $.anonymous_struct_expression,
         $.array_expression,
         $.parenthesized_expression,
         $.cast_expression,
@@ -1465,6 +1466,19 @@ module.exports = grammar({
           "}",
         ),
       ),
+
+    // { name: value, ... }  (compiler: maybeAnonymousStruct, `{` then `name :`)
+    anonymous_struct_expression: ($) =>
+      seq(
+        "{",
+        alias($.named_field_initializer, $.field_initializer),
+        repeat(seq(",", $.field_initializer)),
+        optional(","),
+        "}",
+      ),
+
+    named_field_initializer: ($) =>
+      prec(1, seq(field("name", $.identifier), ":", field("value", $._expression))),
 
     field_initializer: ($) =>
       choice(
