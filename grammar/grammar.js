@@ -698,6 +698,7 @@ module.exports = grammar({
         $.function_type, // func(params) -> RetType
         $.error_type, // !T
         $.const_type, // const T
+        $.weak_type, // @weak T
         $.comptime_expand, // #{base_of!(#T)}
         $.tuple_transform_type, // `T as M, i => X, cond`
       ),
@@ -771,6 +772,9 @@ module.exports = grammar({
       ),
 
     pointer_type: ($) => seq("^", optional("const"), field("pointee", $._type)),
+
+    // @weak T  (compiler: WeakType)
+    weak_type: ($) => prec.right(3, seq("@", "weak", field("inner", $._type))),
 
     // const T  (compiler: ConstType)
     const_type: ($) => prec.right(3, seq("const", field("inner", $._type))),

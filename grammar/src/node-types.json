@@ -384,6 +384,10 @@
       {
         "type": "union_type",
         "named": true
+      },
+      {
+        "type": "weak_type",
+        "named": true
       }
     ]
   },
@@ -4844,6 +4848,22 @@
     "fields": {}
   },
   {
+    "type": "weak_type",
+    "named": true,
+    "fields": {
+      "inner": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_type",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "while_statement",
     "named": true,
     "fields": {
@@ -5480,6 +5500,10 @@
   },
   {
     "type": "wchar",
+    "named": false
+  },
+  {
+    "type": "weak",
     "named": false
   },
   {

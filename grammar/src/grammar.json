@@ -4343,6 +4343,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "weak_type"
+        },
+        {
+          "type": "SYMBOL",
           "name": "comptime_expand"
         },
         {
@@ -4676,6 +4680,31 @@
           }
         }
       ]
+    },
+    "weak_type": {
+      "type": "PREC_RIGHT",
+      "value": 3,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "@"
+          },
+          {
+            "type": "STRING",
+            "value": "weak"
+          },
+          {
+            "type": "FIELD",
+            "name": "inner",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_type"
+            }
+          }
+        ]
+      }
     },
     "const_type": {
       "type": "PREC_RIGHT",
