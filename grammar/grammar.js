@@ -1591,8 +1591,19 @@ module.exports = grammar({
     closure_capture_list: ($) =>
       seq(
         "|",
-        commaSep1(seq(optional(choice("&&", "&", "const")), $.identifier)),
+        commaSep1($.closure_capture),
         "|",
+      ),
+
+    // x, &x, &&x, &this, name: value   (compiler: captureList)
+    closure_capture: ($) =>
+      prec(
+        4,
+        seq(
+          optional(choice("&&", "&", "const")),
+          field("name", choice($.identifier, $.this_literal)),
+          optional(seq(":", field("value", $._expression))),
+        ),
       ),
 
     lambda_parameter_list: ($) =>
