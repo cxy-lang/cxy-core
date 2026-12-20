@@ -18,8 +18,6 @@ module.exports = grammar({
     [$._expression, $.lambda_parameter],
     [$._expression, $.lambda_parameter, $.macro_parameter],
     [$.expression_statement, $.defer_statement],
-    [$.variable_declaration, $.struct_binding_pattern],
-    [$.variable_declaration, $.tuple_binding_pattern],
     [$.type_parameter, $.named_type],
     [$.function_type],
     [$._statement, $._expression],
@@ -363,7 +361,45 @@ module.exports = grammar({
         $.struct_comptime_if,
         $.struct_comptime_for,
         $.comptime_const,
+        $.expression_member,
       ),
+
+    // name!(...), a.b!(...), plugin::action(...) as a member (compiler: ExprMember)
+    expression_member: ($) =>
+      seq(
+        repeat($.attribute_declaration),
+        choice(
+          alias($.member_macro, $.macro_invocation),
+          alias($.member_plugin_action, $.plugin_action_expression),
+        ),
+        optional(";"),
+      ),
+
+    member_macro: ($) =>
+      prec.right(
+        seq(
+          field("name", $._member_path),
+          "!",
+          optional(field("arguments", $.argument_list)),
+          optional(field("block", $.block)),
+        ),
+      ),
+
+    member_plugin_action: ($) =>
+      prec.right(
+        seq(
+          field("object", $._member_path),
+          "::",
+          field("action", $.identifier),
+          optional("!"),
+          optional(field("arguments", $.argument_list)),
+        ),
+      ),
+
+    _member_path: ($) => choice($.identifier, alias($.member_path, $.field_expression)),
+
+    member_path: ($) =>
+      seq(field("object", $._member_path), ".", field("field", $.identifier)),
 
     attributed_struct_member: ($) =>
       seq(

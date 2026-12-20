@@ -1927,6 +1927,29 @@
     }
   },
   {
+    "type": "expression_member",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "attribute_declaration",
+          "named": true
+        },
+        {
+          "type": "macro_invocation",
+          "named": true
+        },
+        {
+          "type": "plugin_action_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "expression_statement",
     "named": true,
     "fields": {},
@@ -3034,6 +3057,16 @@
           }
         ]
       },
+      "block": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -4038,6 +4071,10 @@
         },
         {
           "type": "comptime_const",
+          "named": true
+        },
+        {
+          "type": "expression_member",
           "named": true
         },
         {
