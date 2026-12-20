@@ -742,7 +742,8 @@ module.exports = grammar({
 
     union_type: ($) => prec.right(1, seq($._type, "|", $._type)),
 
-    tuple_type: ($) => seq("(", commaSep2($._type), ")"),
+    // (A, B), (A,)
+    tuple_type: ($) => seq("(", choice(commaSep2($._type), seq($._type, ",")), ")"),
 
     anon_struct_type: ($) =>
       seq(
