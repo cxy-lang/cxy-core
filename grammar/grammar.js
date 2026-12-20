@@ -16,7 +16,6 @@ module.exports = grammar({
   conflicts: ($) => [
     [$._expression, $.struct_expression],
     [$._expression, $.lambda_parameter],
-    [$._expression, $.lambda_parameter, $.macro_parameter],
     [$.expression_statement, $.defer_statement],
     [$.type_parameter, $.named_type],
     [$.function_type],
@@ -469,10 +468,13 @@ module.exports = grammar({
         optional(";"),
       ),
 
+    // `name: an annotation (compiler: Annotation, MemberExpr attr)
+    annotation_name: ($) => token(seq("`", /[a-zA-Z_][a-zA-Z0-9_]*/)),
+
     // `noComparator = true; backtick-prefixed annotation inside struct/class
     annotation_member: ($) =>
       seq(
-        token(seq("`", /[a-zA-Z_][a-zA-Z0-9_]*/)),
+        field("name", $.annotation_name),
         "=",
         field("value", $._expression),
         optional(";"),
@@ -620,13 +622,22 @@ module.exports = grammar({
         "macro",
         field("name", $.identifier),
         optional(field("parameters", $.macro_parameter_list)),
-        optional("="),
-        field("body", choice($.block, $._expression)),
+        // = expr | ( stmts ) | stmt   (compiler: macroDecl)
+        choice(
+          seq("=", field("body", $._expression)),
+          field("body", alias($.macro_statement_list, $.block)),
+          seq(field("body", choice($.block, $._expression)), optional(";")),
+        ),
       ),
+
+    // `macro X(a) ()`: an empty body. The compiler reads `( stmts )` after the
+    // name as a statement list; only the empty form is taken here, as the
+    // general one collides with lambdas and parenthesised expressions.
+    macro_statement_list: ($) => prec(-1, seq("(", ")")),
 
     macro_parameter_list: ($) => prec(1, seq("(", commaSep($.macro_parameter), ")")),
 
-    macro_parameter: ($) => seq(optional("..."), $.identifier),
+    macro_parameter: ($) => prec(2, seq(optional("..."), $.identifier)),
 
     // =========================================================================
     // Test Declaration
@@ -1330,7 +1341,11 @@ module.exports = grammar({
         $.ternary_expression,
         $.defined_expression,
         $.symbol_expression,
+        $.spread_expression,
       ),
+
+    // ...xs, ...&&args  (compiler: SpreadExpr)
+    spread_expression: ($) => prec.right(12, seq("...", field("value", $._expression))),
 
     // :name  (compiler: SymbolExpr)
     symbol_expression: ($) => seq(":", field("name", $.identifier)),
@@ -1515,6 +1530,7 @@ module.exports = grammar({
             choice(
               $.identifier,
               $.operator_name,
+              $.annotation_name, // T.`isVector
               $.comptime_expand,
               $.integer_literal,
             ),
@@ -1621,7 +1637,8 @@ module.exports = grammar({
 
     tuple_expression: ($) => seq("(", commaSep2($._expression), ")"),
 
-    parenthesized_expression: ($) => seq("(", $._expression, ")"),
+    // (e), and ({ stmts }) a block used as a value (compiler: primary `{`)
+    parenthesized_expression: ($) => seq("(", choice($._expression, $.block), ")"),
 
     // expr as Type
     cast_expression: ($) =>

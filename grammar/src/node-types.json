@@ -144,6 +144,10 @@
         "named": true
       },
       {
+        "type": "spread_expression",
+        "named": true
+      },
+      {
         "type": "string_interpolation",
         "named": true
       },
@@ -447,6 +451,16 @@
     "type": "annotation_member",
     "named": true,
     "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_name",
+            "named": true
+          }
+        ]
+      },
       "value": {
         "multiple": false,
         "required": true,
@@ -2242,6 +2256,10 @@
         "required": true,
         "types": [
           {
+            "type": "annotation_name",
+            "named": true
+          },
+          {
             "type": "comptime_expand",
             "named": true
           },
@@ -3714,6 +3732,10 @@
         {
           "type": "_expression",
           "named": true
+        },
+        {
+          "type": "block",
+          "named": true
         }
       ]
     }
@@ -3971,6 +3993,22 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "spread_expression",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -5300,6 +5338,10 @@
   {
     "type": "`",
     "named": false
+  },
+  {
+    "type": "annotation_name",
+    "named": true
   },
   {
     "type": "as",
