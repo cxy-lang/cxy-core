@@ -1201,6 +1201,7 @@ module.exports = grammar({
         $.copy_expression,
         $.launch_expression,
         $.async_expression,
+        $.async_task_expression,
         $.is_expression,
         $.typeinfo_expression,
         $.tuple_transform_expression,
@@ -1672,6 +1673,13 @@ module.exports = grammar({
 
     // async expr (launch coroutine inline)
     async_expression: ($) => prec.right(12, seq("async", $._expression)),
+
+    // @async ["name"] call  (start a task)
+    async_task_expression: ($) =>
+      prec.right(
+        12,
+        seq("@", "async", optional(field("name", $.string_literal)), field("call", $._expression)),
+      ),
 
     // launch method_call
     launch_expression: ($) => prec.right(12, seq("launch", $._expression)),
