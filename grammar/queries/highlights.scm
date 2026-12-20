@@ -247,3 +247,17 @@
 ; ===========================================================================
 [ "(" ")" "[" "]" "{" "}" ] @punctuation.bracket
 [ ";" "," "." ":"          ] @punctuation.delimiter
+
+; Added with the E1a grammar fixes
+(macro_invocation name: (field_expression field: (identifier) @function.macro))
+(plugin_action_expression action: (identifier) @function.macro)
+(annotation_name) @attribute
+(symbol_expression) @string.special.symbol
+(weak_type "weak" @attribute)
+(comptime_block "comptime" @attribute)
+(async_task_expression "async" @keyword)
+(asm_statement "asm" @keyword)
+(const_type "const" @keyword)
+(closure_capture name: (identifier) @variable.parameter)
+(iterator_argument name: (identifier) @variable.parameter)
+(tuple_transform_type member: (identifier) @type.parameter)

@@ -1,0 +1,294 @@
+==================
+Plugin actions and async tasks
+==================
+
+func f() {
+    var r = cxyml::render("x")
+    @async "worker" run(1)
+}
+
+---
+
+(source_file
+  (attributed_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list)
+      (block
+        (variable_declaration
+          (identifier)
+          (call_expression
+            (plugin_action_expression
+              (identifier)
+              (identifier))
+            (argument_list
+              (literal
+                (string_literal)))))
+        (expression_statement
+          (async_task_expression
+            (string_literal)
+            (call_expression
+              (identifier)
+              (argument_list
+                (literal
+                  (integer_literal))))))))))
+
+==================
+Anonymous structs
+==================
+
+func f() {
+    g({ cacheExpires: 1, name })
+    mime(".css", "text/css", {})
+}
+
+---
+
+(source_file
+  (attributed_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list)
+      (block
+        (expression_statement
+          (call_expression
+            (identifier)
+            (argument_list
+              (anonymous_struct_expression
+                (field_initializer
+                  (identifier)
+                  (literal
+                    (integer_literal)))
+                (field_initializer
+                  (identifier))))))
+        (expression_statement
+          (call_expression
+            (identifier)
+            (argument_list
+              (literal
+                (string_literal))
+              (literal
+                (string_literal))
+              (anonymous_struct_expression))))))))
+
+==================
+Closure captures with values
+==================
+
+func f() {
+    var sumFn = |total: a + b, &&msg, &this|(): i64 => total
+    server("GET /", (@unused req: &const Request, resp: &Response) => {})
+}
+
+---
+
+(source_file
+  (attributed_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list)
+      (block
+        (variable_declaration
+          (identifier)
+          (lambda_expression
+            (closure_capture_list
+              (closure_capture
+                (identifier)
+                (binary_expression
+                  (identifier)
+                  (identifier)))
+              (closure_capture
+                (identifier))
+              (closure_capture
+                (this_literal)))
+            (lambda_parameter_list)
+            (primitive_type)
+            (identifier)))
+        (expression_statement
+          (call_expression
+            (identifier)
+            (argument_list
+              (literal
+                (string_literal))
+              (lambda_expression
+                (lambda_parameter_list
+                  (lambda_parameter
+                    (attribute_declaration
+                      (attribute_item
+                        (identifier)))
+                    (identifier)
+                    (reference_type
+                      (const_type
+                        (named_type
+                          (identifier)))))
+                  (lambda_parameter
+                    (identifier)
+                    (reference_type
+                      (named_type
+                        (identifier)))))
+                (block)))))))))
+
+==================
+Elvis, symbols, spread, annotation access
+==================
+
+func f() {
+    var c = capacity ?: 1
+    var t = has_type!(#L, :Props)
+    push(T(...&&args))
+    var v = Mm.`isVector || Mm.`isMap
+}
+
+---
+
+(source_file
+  (attributed_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list)
+      (block
+        (variable_declaration
+          (identifier)
+          (ternary_expression
+            (identifier)
+            (literal
+              (integer_literal))))
+        (variable_declaration
+          (identifier)
+          (call_expression
+            (macro_invocation
+              (identifier))
+            (argument_list
+              (typeinfo_expression
+                (named_type
+                  (identifier)))
+              (symbol_expression
+                (identifier)))))
+        (expression_statement
+          (call_expression
+            (identifier)
+            (argument_list
+              (call_expression
+                (identifier)
+                (argument_list
+                  (spread_expression
+                    (unary_expression
+                      (identifier))))))))
+        (variable_declaration
+          (identifier)
+          (binary_expression
+            (field_expression
+              (identifier)
+              (annotation_name))
+            (field_expression
+              (identifier)
+              (annotation_name))))))))
+
+==================
+Casts and chars
+==================
+
+func f() {
+    var p = key.data() as const ^u8
+    if var err = (*ex)! as ProviderError {}
+    const ESC = '\x1b'
+}
+
+---
+
+(source_file
+  (attributed_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list)
+      (block
+        (variable_declaration
+          (identifier)
+          (cast_expression
+            (call_expression
+              (field_expression
+                (identifier)
+                (identifier))
+              (argument_list))
+            (const_type
+              (pointer_type
+                (primitive_type)))))
+        (if_statement
+          (condition_binding
+            (identifier)
+            (cast_expression
+              (parenthesized_expression
+                (unary_expression
+                  (identifier)))
+              (named_type
+                (identifier))))
+          (block))
+        (variable_declaration
+          (identifier)
+          (literal
+            (char_literal)))))))
+
+==================
+Tuple transform types
+==================
+
+type TDeps = `T as M, i => &M.Context`
+
+---
+
+(source_file
+  (attributed_declaration
+    (type_declaration
+      (identifier)
+      (tuple_transform_type
+        (named_type
+          (identifier))
+        (identifier)
+        (identifier)
+        (reference_type
+          (qualified_type
+            (identifier)
+            (identifier)))))))
+
+==================
+Iterators
+==================
+
+func f() {
+    return iterator[(&T, i64)](_data, &&vm0: vm, 0.i64: i) {
+        `()` => next()
+    }
+}
+
+---
+
+(source_file
+  (attributed_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list)
+      (block
+        (return_statement
+          (iterator_expression
+            (generic_arguments
+              (tuple_type
+                (reference_type
+                  (named_type
+                    (identifier)))
+                (primitive_type)))
+            (iterator_argument
+              (identifier))
+            (iterator_argument
+              (unary_expression
+                (identifier))
+              (identifier))
+            (iterator_argument
+              (field_expression
+                (literal
+                  (integer_literal))
+                (identifier))
+              (identifier))
+            (operator_name)
+            (call_expression
+              (identifier)
+              (argument_list))))))))

@@ -1,0 +1,118 @@
+==================
+Imports
+==================
+
+import Vector from "stdlib/vector.cxy"
+import { a, b as c } from "./x.cxy"
+import test "unistd.h" as unistd
+import "stdlib/os.cxy" as os
+
+---
+
+(source_file
+  (import_declaration
+    (import_specifier
+      (identifier))
+    (string_literal))
+  (import_declaration
+    (import_specifier
+      (identifier))
+    (import_specifier
+      (identifier)
+      (identifier))
+    (string_literal))
+  (import_declaration
+    (string_literal)
+    (identifier))
+  (import_declaration
+    (string_literal)
+    (identifier)))
+
+==================
+C directives
+==================
+
+@__cc:clib "crypto"
+
+---
+
+(source_file
+  (cc_directive
+    (identifier)
+    (string_literal)))
+
+==================
+One-element tuple type
+==================
+
+type Contexts = (RepositoryMiddleware,)
+
+---
+
+(source_file
+  (attributed_declaration
+    (type_declaration
+      (identifier)
+      (tuple_type
+        (named_type
+          (identifier))))))
+
+==================
+Macro declarations
+==================
+
+macro HTTP_TIME_FMT "%a, %d %b %Y %T GMT";
+macro TRC3(MSG) ()
+macro twice(x) = x + x
+
+---
+
+(source_file
+  (attributed_declaration
+    (macro_declaration
+      (identifier)
+      (literal
+        (string_literal))))
+  (attributed_declaration
+    (macro_declaration
+      (identifier)
+      (macro_parameter_list
+        (macro_parameter
+          (identifier)))
+      (block)))
+  (attributed_declaration
+    (macro_declaration
+      (identifier)
+      (macro_parameter_list
+        (macro_parameter
+          (identifier)))
+      (binary_expression
+        (identifier)
+        (identifier)))))
+
+==================
+Top-level comptime if with items
+==================
+
+#if (defined TRACE) {
+    pub extern func trace(tag: string): void
+}
+
+---
+
+(source_file
+  (comptime_if
+    (parenthesized_expression
+      (defined_expression
+        (identifier)))
+    (block
+      (attributed_declaration
+        (function_signature
+          (visibility_modifier)
+          (function_modifier)
+          (identifier)
+          (parameter_list
+            (parameter
+              (identifier)
+              (primitive_type)))
+          (primitive_type))))))
