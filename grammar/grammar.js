@@ -1083,7 +1083,7 @@ module.exports = grammar({
 
     match_case: ($) =>
       choice(
-        seq(
+        prec.right(seq(
           // `case` keyword is optional; `else`, `default`, and `...` are catch-alls
           choice(
             seq(
@@ -1103,9 +1103,9 @@ module.exports = grammar({
             "...",
           ),
           "=>",
-          field("body", $._statement),
-          optional(","),
-        ),
+          // an empty arm (`default =>` then `}` or the next arm) has no body
+          optional(seq(field("body", $._statement), optional(","))),
+        )),
         // `case T as x { }`: a block arm needs no `=>`
         seq(
           optional("case"),
@@ -1195,7 +1195,7 @@ module.exports = grammar({
       ),
 
     switch_case: ($) =>
-      seq(
+      prec.right(seq(
         // `case` keyword is optional; `default` and `...` are catch-alls
         choice(
           seq(
@@ -1206,8 +1206,9 @@ module.exports = grammar({
           "...",
         ),
         "=>",
-        seq($._statement, optional(",")),
-      ),
+        // an empty arm (`default =>` then `}` or the next arm) has no body
+        optional(seq($._statement, optional(","))),
+      )),
 
     // `return` then `if` on a later line ends the return: the scanner emits
     // _return_end there (compiler: statement, KwReturn)

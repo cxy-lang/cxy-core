@@ -211,3 +211,39 @@ func f() {
                   (operator_name)
                   (parameter_list)
                   (block))))))))))
+
+=========================
+Switch arm with empty body
+=========================
+
+func f(x: i32) {
+    switch (x) {
+        case 1 => { g() }
+        default =>
+    }
+}
+
+---
+
+(source_file
+  (attributed_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list
+        (parameter
+          (identifier)
+          (primitive_type)))
+      (block
+        (switch_statement
+          (parenthesized_expression
+            (identifier))
+          (switch_body
+            (switch_case
+              (literal
+                (integer_literal))
+              (block
+                (expression_statement
+                  (call_expression
+                    (identifier)
+                    (argument_list)))))
+            (switch_case)))))))
