@@ -1188,6 +1188,7 @@ module.exports = grammar({
         $.ptrof_expression,
         $.comptime_expand,
         $.macro_invocation,
+        $.plugin_action_expression,
         $.lambda_expression,
         $.iterator_expression,
         $.string_interpolation,
@@ -1525,6 +1526,19 @@ module.exports = grammar({
               seq("(", "#", $.identifier, ",", commaSep($._expression), ")"),
             ),
           ),
+        ),
+      ),
+
+    // base::action[!][(args)]   e.g. cxyml::render("..."), regex::compile(p)
+    plugin_action_expression: ($) =>
+      prec.left(
+        14,
+        seq(
+          field("object", $._expression),
+          "::",
+          field("action", $.identifier),
+          optional("!"),
+          optional(field("arguments", $.argument_list)),
         ),
       ),
 

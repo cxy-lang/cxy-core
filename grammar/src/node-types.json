@@ -120,6 +120,10 @@
         "named": true
       },
       {
+        "type": "plugin_action_expression",
+        "named": true
+      },
+      {
         "type": "pointer_field_expression",
         "named": true
       },
@@ -3387,6 +3391,42 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "plugin_action_expression",
+    "named": true,
+    "fields": {
+      "action": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "arguments": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "argument_list",
+            "named": true
+          }
+        ]
+      },
+      "object": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
