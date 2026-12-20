@@ -104,42 +104,31 @@ module.exports = grammar({
         optional(seq("as", field("alias", $.identifier))),
       ),
 
+    // import [test] (Name [as b] | { a [as b], ... }) from "path"
+    // import [test] "path" [as alias] | import plugin "p" as alias
     import_declaration: ($) =>
-      choice(
-        seq("import", field("path", $.string_literal)),
-        seq(
-          "import",
-          field("path", $.string_literal),
-          "as",
-          field("alias", $.identifier),
+      seq(
+        "import",
+        choice(
+          seq("plugin", field("path", $.string_literal), "as", field("alias", $.identifier)),
+          seq(
+            optional("test"),
+            choice(
+              seq(
+                choice(
+                  field("symbols", $.import_specifier),
+                  seq("{", field("symbols", commaSep1($.import_specifier)), "}"),
+                ),
+                "from",
+                field("path", $.string_literal),
+              ),
+              seq(
+                field("path", $.string_literal),
+                optional(seq("as", field("alias", $.identifier))),
+              ),
+            ),
+          ),
         ),
-        seq(
-          "import",
-          "{",
-          field("symbols", commaSep1($.import_specifier)),
-          "}",
-          "from",
-          field("path", $.string_literal),
-        ),
-        seq(
-          "import",
-          "test",
-          "{",
-          field("symbols", commaSep1($.import_specifier)),
-          "}",
-          "from",
-          field("path", $.string_literal),
-        ),
-        // import plugin "<name>" as alias
-        seq(
-          "import",
-          "plugin",
-          field("path", $.string_literal),
-          "as",
-          field("alias", $.identifier),
-        ),
-        // import test "<path>"
-        seq("import", "test", field("path", $.string_literal)),
       ),
 
     // export { Symbol } from "./path.cxy"
