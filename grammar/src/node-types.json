@@ -232,7 +232,11 @@
     "named": true,
     "subtypes": [
       {
-        "type": "attributed_variable_declaration",
+        "type": "asm_statement",
+        "named": true
+      },
+      {
+        "type": "attributed_statement",
         "named": true
       },
       {
@@ -245,6 +249,10 @@
       },
       {
         "type": "cc_directive",
+        "named": true
+      },
+      {
+        "type": "class_declaration",
         "named": true
       },
       {
@@ -272,7 +280,23 @@
         "named": true
       },
       {
+        "type": "enum_declaration",
+        "named": true
+      },
+      {
+        "type": "exception_declaration",
+        "named": true
+      },
+      {
+        "type": "expression_function_declaration",
+        "named": true
+      },
+      {
         "type": "expression_statement",
+        "named": true
+      },
+      {
+        "type": "extend_declaration",
         "named": true
       },
       {
@@ -280,11 +304,27 @@
         "named": true
       },
       {
+        "type": "function_declaration",
+        "named": true
+      },
+      {
         "type": "if_statement",
         "named": true
       },
       {
+        "type": "import_declaration",
+        "named": true
+      },
+      {
+        "type": "interface_declaration",
+        "named": true
+      },
+      {
         "type": "labeled_statement",
+        "named": true
+      },
+      {
+        "type": "macro_declaration",
         "named": true
       },
       {
@@ -300,7 +340,19 @@
         "named": true
       },
       {
+        "type": "struct_declaration",
+        "named": true
+      },
+      {
         "type": "switch_statement",
+        "named": true
+      },
+      {
+        "type": "test_declaration",
+        "named": true
+      },
+      {
+        "type": "type_declaration",
         "named": true
       },
       {
@@ -502,6 +554,104 @@
         "types": [
           {
             "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "asm_operand",
+    "named": true,
+    "fields": {
+      "constraint": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string_literal",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "asm_statement",
+    "named": true,
+    "fields": {
+      "clobbers": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "string_literal",
+            "named": true
+          }
+        ]
+      },
+      "flags": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "string_literal",
+            "named": true
+          }
+        ]
+      },
+      "inputs": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "asm_operand",
+            "named": true
+          }
+        ]
+      },
+      "outputs": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "asm_operand",
+            "named": true
+          }
+        ]
+      },
+      "template": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string_literal",
             "named": true
           }
         ]
@@ -742,6 +892,32 @@
     }
   },
   {
+    "type": "attributed_statement",
+    "named": true,
+    "fields": {
+      "statement": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_statement",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "attribute_declaration",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "attributed_struct_member",
     "named": true,
     "fields": {},
@@ -775,25 +951,6 @@
         },
         {
           "type": "type_alias_member",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "attributed_variable_declaration",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "attribute_declaration",
-          "named": true
-        },
-        {
-          "type": "variable_declaration",
           "named": true
         }
       ]
@@ -4329,58 +4486,6 @@
         {
           "type": "_statement",
           "named": true
-        },
-        {
-          "type": "attribute_declaration",
-          "named": true
-        },
-        {
-          "type": "class_declaration",
-          "named": true
-        },
-        {
-          "type": "enum_declaration",
-          "named": true
-        },
-        {
-          "type": "exception_declaration",
-          "named": true
-        },
-        {
-          "type": "expression_function_declaration",
-          "named": true
-        },
-        {
-          "type": "extend_declaration",
-          "named": true
-        },
-        {
-          "type": "function_declaration",
-          "named": true
-        },
-        {
-          "type": "import_declaration",
-          "named": true
-        },
-        {
-          "type": "interface_declaration",
-          "named": true
-        },
-        {
-          "type": "macro_declaration",
-          "named": true
-        },
-        {
-          "type": "struct_declaration",
-          "named": true
-        },
-        {
-          "type": "test_declaration",
-          "named": true
-        },
-        {
-          "type": "type_declaration",
-          "named": true
         }
       ]
     }
@@ -5178,6 +5283,10 @@
   },
   {
     "type": "as",
+    "named": false
+  },
+  {
+    "type": "asm",
     "named": false
   },
   {

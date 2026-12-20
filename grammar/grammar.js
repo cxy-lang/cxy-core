@@ -149,13 +149,15 @@ module.exports = grammar({
       ),
 
     attribute_item: ($) =>
-      seq(
-        field("name", $.identifier),
-        optional(
-          seq(
-            "(",
-            optional(commaSep(choice($.named_argument, $._expression))),
-            ")",
+      prec.right(
+        seq(
+          field("name", $.identifier),
+          optional(
+            seq(
+              "(",
+              optional(commaSep(choice($.named_argument, $._expression))),
+              ")",
+            ),
           ),
         ),
       ),
@@ -635,33 +637,7 @@ module.exports = grammar({
         seq("test", field("body", $.test_block)),
       ),
 
-    test_block: ($) =>
-      seq(
-        "{",
-        repeat(
-          choice(
-            $._statement,
-            $.import_declaration,
-            seq(
-              repeat($.attribute_declaration),
-              choice(
-                $.function_declaration,
-                $.expression_function_declaration,
-                $.struct_declaration,
-                $.class_declaration,
-                $.interface_declaration,
-                $.enum_declaration,
-                $.extend_declaration,
-                $.type_declaration,
-                $.exception_declaration,
-                $.macro_declaration,
-                $.test_declaration,
-              ),
-            ),
-          ),
-        ),
-        "}",
-      ),
+    test_block: ($) => seq("{", repeat($._statement), "}"),
 
     // =========================================================================
     // Generic Parameters
@@ -814,12 +790,65 @@ module.exports = grammar({
     // =========================================================================
     // Statements
     // =========================================================================
-    attributed_variable_declaration: ($) =>
-      seq(repeat1($.attribute_declaration), $.variable_declaration),
+    // @attr stmt: attributes may prefix any statement (compiler: statement)
+    attributed_statement: ($) =>
+      prec.right(seq($.attribute_declaration, field("statement", $._statement))),
+
+    // Declarations inside function and test bodies (compiler: statement
+    // falls back to a declaration)
+    _local_declaration: ($) =>
+      choice(
+        $.import_declaration,
+        $.function_declaration,
+        $.expression_function_declaration,
+        $.struct_declaration,
+        $.class_declaration,
+        $.interface_declaration,
+        $.enum_declaration,
+        $.extend_declaration,
+        $.type_declaration,
+        $.exception_declaration,
+        $.macro_declaration,
+        $.test_declaration,
+      ),
+
+    // asm("template" : outs : ins : clobbers : flags)  (compiler: asmStmt)
+    asm_statement: ($) =>
+      seq(
+        "asm",
+        "(",
+        field("template", $.string_literal),
+        optional(
+          seq(
+            ":",
+            optional(field("outputs", commaSep1($.asm_operand))),
+            optional(
+              seq(
+                ":",
+                optional(field("inputs", commaSep1($.asm_operand))),
+                optional(
+                  seq(
+                    ":",
+                    optional(field("clobbers", commaSep1($.string_literal))),
+                    optional(seq(":", optional(field("flags", commaSep1($.string_literal))))),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        ")",
+        optional(";"),
+      ),
+
+    asm_operand: ($) =>
+      seq(field("constraint", $.string_literal), "(", field("value", $._expression), ")"),
 
     _statement: ($) =>
       choice(
-        $.attributed_variable_declaration,
+        $.attributed_statement,
+        $.asm_statement,
+        $._local_declaration,
         $.variable_declaration,
         $.expression_statement,
         $.if_statement,
