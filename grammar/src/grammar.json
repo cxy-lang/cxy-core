@@ -8835,52 +8835,74 @@
       }
     },
     "anonymous_struct_expression": {
-      "type": "SEQ",
+      "type": "CHOICE",
       "members": [
         {
-          "type": "STRING",
-          "value": "{"
-        },
-        {
-          "type": "ALIAS",
-          "content": {
-            "type": "SYMBOL",
-            "name": "named_field_initializer"
-          },
-          "named": true,
-          "value": "field_initializer"
-        },
-        {
-          "type": "REPEAT",
+          "type": "PREC",
+          "value": -1,
           "content": {
             "type": "SEQ",
             "members": [
               {
                 "type": "STRING",
-                "value": ","
+                "value": "{"
               },
               {
-                "type": "SYMBOL",
-                "name": "field_initializer"
+                "type": "STRING",
+                "value": "}"
               }
             ]
           }
         },
         {
-          "type": "CHOICE",
+          "type": "SEQ",
           "members": [
             {
               "type": "STRING",
-              "value": ","
+              "value": "{"
             },
             {
-              "type": "BLANK"
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "named_field_initializer"
+              },
+              "named": true,
+              "value": "field_initializer"
+            },
+            {
+              "type": "REPEAT",
+              "content": {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": ","
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "field_initializer"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": ","
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            },
+            {
+              "type": "STRING",
+              "value": "}"
             }
           ]
-        },
-        {
-          "type": "STRING",
-          "value": "}"
         }
       ]
     },
@@ -10737,6 +10759,11 @@
     [
       "match_body",
       "block"
+    ],
+    [
+      "match_body",
+      "block",
+      "anonymous_struct_expression"
     ],
     [
       "_statement",
