@@ -652,8 +652,13 @@ module.exports = grammar({
         optional(seq("=", field("default", $._type))),
       ),
 
+    // [T, 16, ...Ts], [] (compiler: GenericArgList)
     generic_arguments: ($) =>
-      seq("[", commaSep1(choice(seq("...", $._type), $._type)), "]"),
+      seq(
+        "[",
+        commaSep(choice(seq("...", $._type), $._type, $.integer_literal, $.string_literal, $.boolean_literal)),
+        "]",
+      ),
 
     // =========================================================================
     // Types
@@ -724,7 +729,8 @@ module.exports = grammar({
       prec.left(
         2,
         seq(
-          field("module", $.identifier),
+          // a.b, a.B[T], A[T].B (compiler: PathExpr segments)
+          field("module", choice($.identifier, $.generic_type, $.qualified_type)),
           ".",
           field("name", choice($.generic_type, $.identifier)),
         ),
