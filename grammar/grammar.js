@@ -969,27 +969,38 @@ module.exports = grammar({
       ),
 
     match_case: ($) =>
-      seq(
-        // `case` keyword is optional; `else`, `default`, and `...` are catch-alls
-        choice(
-          seq(
-            optional("case"),
-            commaSep1(
-              choice(
-                $.enum_pattern,
-                seq(
-                  field("pattern", $._type),
-                  optional(seq("as", field("binding", $.identifier))),
+      choice(
+        seq(
+          // `case` keyword is optional; `else`, `default`, and `...` are catch-alls
+          choice(
+            seq(
+              optional("case"),
+              commaSep1(
+                choice(
+                  $.enum_pattern,
+                  seq(
+                    field("pattern", $._type),
+                    optional(seq("as", field("binding", $.identifier))),
+                  ),
                 ),
               ),
             ),
+            "else",
+            "default",
+            "...",
           ),
-          "else",
-          "default",
-          "...",
+          "=>",
+          field("body", $._statement),
+          optional(","),
         ),
-        "=>",
-        seq($._statement, optional(",")),
+        // `case T as x { }`: a block arm needs no `=>`
+        seq(
+          optional("case"),
+          field("pattern", $._type),
+          "as",
+          field("binding", $.identifier),
+          field("body", $.block),
+        ),
       ),
 
     enum_pattern: ($) =>
