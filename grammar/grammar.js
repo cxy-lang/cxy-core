@@ -165,12 +165,13 @@ module.exports = grammar({
     // =========================================================================
     // Visibility
     // =========================================================================
-    visibility_modifier: ($) => choice("pub", "extern", "native"),
+    visibility_modifier: ($) => prec(1, choice("pub", "extern", "native")),
 
     // =========================================================================
     // Function Declarations
     // =========================================================================
-    function_modifier: ($) => choice("const", "virtual", "async"),
+    // `pub extern func` puts extern after the visibility
+    function_modifier: ($) => choice("const", "virtual", "async", "extern"),
 
     function_declaration: ($) =>
       seq(
