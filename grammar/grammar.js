@@ -58,9 +58,12 @@ module.exports = grammar({
       ),
 
     cc_directive: ($) =>
-      choice(
-        seq("@__cc", field("path", $.string_literal)),
-        seq("__cc:", field("kind", $.identifier), field("value", $.string_literal)),
+      // [@]__cc[:kind] "value"
+      seq(
+        optional("@"),
+        "__cc",
+        optional(seq(":", field("kind", $.identifier))),
+        field("value", $.string_literal),
       ),
 
     // Wraps an optional list of @attributes before a top-level declaration

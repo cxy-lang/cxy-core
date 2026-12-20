@@ -1014,19 +1014,9 @@
           }
         ]
       },
-      "path": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "string_literal",
-            "named": true
-          }
-        ]
-      },
       "value": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
             "type": "string_literal",
@@ -4948,10 +4938,6 @@
     "named": false
   },
   {
-    "type": "@__cc",
-    "named": false
-  },
-  {
     "type": "@copy",
     "named": false
   },
@@ -4976,7 +4962,7 @@
     "named": false
   },
   {
-    "type": "__cc:",
+    "type": "__cc",
     "named": false
   },
   {
