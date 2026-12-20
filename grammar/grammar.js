@@ -1869,8 +1869,12 @@ module.exports = grammar({
     // @copy expr
     copy_expression: ($) => prec.right(12, seq("@copy", $._expression)),
 
-    // async expr (launch coroutine inline)
-    async_expression: ($) => prec.right(12, seq("async", $._expression)),
+    // async ["name"] stmt (launch coroutine inline)
+    async_expression: ($) =>
+      prec.right(
+        12,
+        seq("async", optional(field("name", $.string_literal)), field("body", choice($.block, $._expression))),
+      ),
 
     // @async ["name"] call  (start a task)
     async_task_expression: ($) =>

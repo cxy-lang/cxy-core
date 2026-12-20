@@ -292,3 +292,36 @@ func f() {
             (call_expression
               (identifier)
               (argument_list))))))))
+
+==================
+Async block
+==================
+
+func f() {
+    async { handle(1) }
+    async "worker" run()
+}
+
+---
+
+(source_file
+  (attributed_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list)
+      (block
+        (expression_statement
+          (async_expression
+            (block
+              (expression_statement
+                (call_expression
+                  (identifier)
+                  (argument_list
+                    (literal
+                      (integer_literal))))))))
+        (expression_statement
+          (async_expression
+            (string_literal)
+            (call_expression
+              (identifier)
+              (argument_list))))))))
