@@ -1242,15 +1242,19 @@ module.exports = grammar({
             seq("(", field("condition", $._expression), ")"),
             seq(field("condition", $._expression), $._block_open),
           ),
-          field("consequence", $.block),
+          field("consequence", alias($.item_block, $.block)),
           optional(
-            seq("else", field("alternative", choice($.block, $.comptime_if))),
+            seq("else", field("alternative", choice(alias($.item_block, $.block), $.comptime_if))),
           ),
         ),
       ),
 
     // #if in a function body: branches are statements (compiler: statement
     // with a `#` prefix, then ifStmt)
+
+    // { items } : the body of a top-level #if (compiler: top-level `#` + if)
+    item_block: ($) => seq("{", repeat($._item), "}"),
+
     statement_comptime_if: ($) =>
       prec.right(
         seq(

@@ -998,6 +998,10 @@
       "required": false,
       "types": [
         {
+          "type": "_item",
+          "named": true
+        },
+        {
           "type": "_statement",
           "named": true
         }
