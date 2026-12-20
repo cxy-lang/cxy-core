@@ -538,7 +538,7 @@ module.exports = grammar({
     // Variable Declaration (including tuple & struct destructuring)
     // =========================================================================
     variable_declaration: ($) =>
-      seq(
+      prec.right(seq(
         optional($.visibility_modifier),
         choice("var", "const"),
         choice(
@@ -551,7 +551,7 @@ module.exports = grammar({
         ),
         optional(seq("=", field("value", $._expression))),
         optional(";"),
-      ),
+      )),
 
     tuple_binding_pattern: ($) =>
       choice(
@@ -594,7 +594,7 @@ module.exports = grammar({
         field("body", choice($.block, $._expression)),
       ),
 
-    macro_parameter_list: ($) => seq("(", commaSep($.macro_parameter), ")"),
+    macro_parameter_list: ($) => prec(1, seq("(", commaSep($.macro_parameter), ")")),
 
     macro_parameter: ($) => seq(optional("..."), $.identifier),
 
@@ -670,6 +670,21 @@ module.exports = grammar({
         $.function_type, // func(params) -> RetType
         $.error_type, // !T
         $.comptime_expand, // #{base_of!(#T)}
+        $.tuple_transform_type, // `T as M, i => X, cond`
+      ),
+
+    // `T as M[, i] => X[, cond]`  (compiler: xformType)
+    tuple_transform_type: ($) =>
+      seq(
+        "`",
+        field("source", $._type),
+        "as",
+        field("member", $.identifier),
+        optional(seq(",", field("index", $.identifier))),
+        "=>",
+        field("transform", $._type),
+        optional(seq(",", field("condition", $._expression))),
+        "`",
       ),
 
     primitive_type: ($) =>
@@ -1214,7 +1229,11 @@ module.exports = grammar({
         $.tuple_transform_expression,
         $.ternary_expression,
         $.defined_expression,
+        $.symbol_expression,
       ),
+
+    // :name  (compiler: SymbolExpr)
+    symbol_expression: ($) => seq(":", field("name", $.identifier)),
 
     // -------------------------------------------------------------------------
     // Literals
