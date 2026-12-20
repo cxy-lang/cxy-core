@@ -1243,17 +1243,31 @@ module.exports = grammar({
         ),
       ),
 
+    // #for: a for statement run at compile time (compiler: `#` + forStmt)
     comptime_for: ($) =>
       seq(
         "#for",
-        "(",
-        optional(choice("const", "var")),
-        field("variable", $.identifier),
-        optional(seq(",", field("index", $.identifier))),
-        choice(":", "in"),
-        field("iterable", $._expression),
-        ")",
-        field("body", $.block),
+        choice(
+          seq(
+            "(",
+            optional(choice("const", "var")),
+            $.for_binding,
+            choice(":", "in"),
+            field("iterable", $._expression),
+            optional(seq(",", field("condition", $._expression))),
+            ")",
+            choice(field("body", $._statement), ";"),
+          ),
+          seq(
+            optional(choice("const", "var")),
+            $.for_binding,
+            choice(":", "in"),
+            field("iterable", $._expression),
+            optional(seq(",", field("condition", $._expression))),
+            $._block_open,
+            field("body", $.block),
+          ),
+        ),
       ),
 
     comptime_const: ($) =>
