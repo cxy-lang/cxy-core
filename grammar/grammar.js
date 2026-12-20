@@ -867,13 +867,11 @@ module.exports = grammar({
         1,
         seq(
           "while",
-          optional(
-            choice(
-              seq("(", field("condition", $._condition), ")"),
-              seq(field("condition", $._condition), $._block_open),
-            ),
+          choice(
+            field("body", $.block),
+            seq("(", field("condition", $._condition), ")", choice(field("body", $._statement), ";")),
+            seq(field("condition", $._condition), $._block_open, field("body", $.block)),
           ),
-          field("body", $.block),
         ),
       ),
 
@@ -896,17 +894,20 @@ module.exports = grammar({
               $.for_binding,
               choice(":", "in"),
               field("iterable", $._expression),
+              optional(seq(",", field("condition", $._expression))),
               ")",
+              choice(field("body", $._statement), ";"),
             ),
             seq(
               optional(choice("const", "var")),
               $.for_binding,
               choice(":", "in"),
               field("iterable", $._expression),
+              optional(seq(",", field("condition", $._expression))),
               $._block_open,
+              field("body", $.block),
             ),
           ),
-          field("body", $.block),
         ),
       ),
 
