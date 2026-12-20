@@ -1709,13 +1709,8 @@ module.exports = grammar({
       seq(
         "iterator",
         optional(field("generics", $.generic_arguments)),
-        "(",
-        optional(
-          commaSep(
-            seq(field("value", $._expression), ":", field("name", $.identifier)),
-          ),
-        ),
-        ")",
+        // (x, &&v: name, 0.i64: i)  (compiler: iteratorArg)
+        optional(seq("(", commaSep($.iterator_argument), ")")),
         "{",
         repeat(
           seq(
@@ -1728,6 +1723,9 @@ module.exports = grammar({
         ),
         "}",
       ),
+
+    iterator_argument: ($) =>
+      seq(field("value", $._expression), optional(seq(":", field("name", $.identifier)))),
 
     // |captures| (params): RetType => expr
     lambda_expression: ($) =>

@@ -2950,21 +2950,11 @@
     }
   },
   {
-    "type": "iterator_expression",
+    "type": "iterator_argument",
     "named": true,
     "fields": {
-      "generics": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "generic_arguments",
-            "named": true
-          }
-        ]
-      },
       "name": {
-        "multiple": true,
+        "multiple": false,
         "required": false,
         "types": [
           {
@@ -2974,11 +2964,27 @@
         ]
       },
       "value": {
-        "multiple": true,
-        "required": false,
+        "multiple": false,
+        "required": true,
         "types": [
           {
             "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "iterator_expression",
+    "named": true,
+    "fields": {
+      "generics": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "generic_arguments",
             "named": true
           }
         ]
@@ -2994,6 +3000,10 @@
         },
         {
           "type": "block",
+          "named": true
+        },
+        {
+          "type": "iterator_argument",
           "named": true
         },
         {
