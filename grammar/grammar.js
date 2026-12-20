@@ -357,7 +357,11 @@ module.exports = grammar({
         $.struct_comptime_for,
         $.comptime_const,
         $.expression_member,
+        $.comptime_block,
       ),
+
+    // @comptime { stmts }: checks run when the type is instantiated
+    comptime_block: ($) => seq("@", "comptime", field("body", $.block)),
 
     // name!(...), a.b!(...), plugin::action(...) as a member (compiler: ExprMember)
     expression_member: ($) =>
@@ -439,6 +443,7 @@ module.exports = grammar({
         optional(seq(",", field("index", $.identifier))),
         choice(":", "in"),
         field("iterable", $._expression),
+        optional(seq(",", field("condition", $._expression))),
         ")",
         field("body", $.struct_body),
       ),
@@ -1184,6 +1189,7 @@ module.exports = grammar({
         optional(seq(",", field("index", $.identifier))),
         choice(":", "in"),
         field("iterable", $._expression),
+        optional(seq(",", field("condition", $._expression))),
         ")",
         field("body", $.switch_body),
       ),

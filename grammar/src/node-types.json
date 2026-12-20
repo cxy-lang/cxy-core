@@ -1375,6 +1375,22 @@
     }
   },
   {
+    "type": "comptime_block",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "comptime_const",
     "named": true,
     "fields": {
@@ -4159,6 +4175,16 @@
           }
         ]
       },
+      "condition": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      },
       "index": {
         "multiple": false,
         "required": false,
@@ -4348,6 +4374,10 @@
           "named": true
         },
         {
+          "type": "comptime_block",
+          "named": true
+        },
+        {
           "type": "comptime_const",
           "named": true
         },
@@ -4422,6 +4452,16 @@
         "types": [
           {
             "type": "switch_body",
+            "named": true
+          }
+        ]
+      },
+      "condition": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_expression",
             "named": true
           }
         ]
@@ -5437,6 +5477,10 @@
   },
   {
     "type": "class",
+    "named": false
+  },
+  {
+    "type": "comptime",
     "named": false
   },
   {
