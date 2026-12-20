@@ -9816,6 +9816,10 @@
                         {
                           "type": "SYMBOL",
                           "name": "_expression"
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "attributed_expression"
                         }
                       ]
                     },
@@ -9838,6 +9842,10 @@
                               {
                                 "type": "SYMBOL",
                                 "name": "_expression"
+                              },
+                              {
+                                "type": "SYMBOL",
+                                "name": "attributed_expression"
                               }
                             ]
                           }
@@ -9873,6 +9881,30 @@
           "value": ")"
         }
       ]
+    },
+    "attributed_expression": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "REPEAT1",
+            "content": {
+              "type": "SYMBOL",
+              "name": "attribute_declaration"
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "expression",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_expression"
+            }
+          }
+        ]
+      }
     },
     "named_argument": {
       "type": "SEQ",

@@ -325,3 +325,43 @@ func f() {
             (call_expression
               (identifier)
               (argument_list))))))))
+
+==================
+Attributed expression in macro and call arguments
+==================
+
+func f() {
+    zero!(@forced ptrof fn)
+    g(1, @unused x)
+}
+
+---
+
+(source_file
+  (attributed_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list)
+      (block
+        (expression_statement
+          (call_expression
+            (macro_invocation
+              (identifier))
+            (argument_list
+              (attributed_expression
+                (attribute_declaration
+                  (attribute_item
+                    (identifier)))
+                (ptrof_expression
+                  (identifier))))))
+        (expression_statement
+          (call_expression
+            (identifier)
+            (argument_list
+              (literal
+                (integer_literal))
+              (attributed_expression
+                (attribute_declaration
+                  (attribute_item
+                    (identifier)))
+                (identifier)))))))))

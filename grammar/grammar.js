@@ -1533,9 +1533,15 @@ module.exports = grammar({
     argument_list: ($) =>
       seq(
         "(",
-        optional(commaSep(choice($.named_argument, $._expression))),
+        optional(commaSep(choice($.named_argument, $._expression, $.attributed_expression))),
         ")",
       ),
+
+    // @attr expr: an attribute before an argument, e.g. zero!(@forced ptrof fn)
+    // (compiler: AttributedExpr). Only in call and macro arguments, where a
+    // statement cannot appear.
+    attributed_expression: ($) =>
+      prec.right(seq(repeat1($.attribute_declaration), field("expression", $._expression))),
 
     named_argument: ($) =>
       seq(field("name", $.identifier), ":", field("value", $._expression)),
