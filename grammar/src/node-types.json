@@ -64,6 +64,10 @@
         "named": true
       },
       {
+        "type": "generic_expression",
+        "named": true
+      },
+      {
         "type": "generic_type",
         "named": true
       },
@@ -77,10 +81,6 @@
       },
       {
         "type": "implicit_member_expression",
-        "named": true
-      },
-      {
-        "type": "index_expression",
         "named": true
       },
       {
@@ -2625,6 +2625,32 @@
     }
   },
   {
+    "type": "generic_expression",
+    "named": true,
+    "fields": {
+      "arguments": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "generic_arguments",
+            "named": true
+          }
+        ]
+      },
+      "object": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "generic_parameters",
     "named": true,
     "fields": {},
@@ -2829,32 +2855,6 @@
         "types": [
           {
             "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "index_expression",
-    "named": true,
-    "fields": {
-      "index": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "_expression",
-            "named": true
-          }
-        ]
-      },
-      "object": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "_expression",
             "named": true
           }
         ]
@@ -4642,7 +4642,7 @@
       },
       "index": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "identifier",
@@ -4665,7 +4665,7 @@
         "required": true,
         "types": [
           {
-            "type": "identifier",
+            "type": "_type",
             "named": true
           }
         ]

@@ -1322,7 +1322,7 @@ module.exports = grammar({
         $.field_expression,
         $.optional_field_expression,
         $.pointer_field_expression,
-        $.index_expression,
+        $.generic_expression,
         $.optional_index_expression,
         $.pointer_index_expression,
         $.implicit_member_expression,
@@ -1570,15 +1570,12 @@ module.exports = grammar({
         seq(field("object", $._expression), "&.", field("field", $.identifier)),
       ),
 
-    index_expression: ($) =>
+    // x[T, U]: `[` after an expression is always generic arguments; indexing
+    // is `.[` (compiler: PathSegment genericArgs)
+    generic_expression: ($) =>
       prec.left(
         14,
-        seq(
-          field("object", $._expression),
-          "[",
-          field("index", $._expression),
-          "]",
-        ),
+        seq(field("object", $._expression), field("arguments", $.generic_arguments)),
       ),
 
     // opt?.[index] optional indexing
@@ -1926,11 +1923,10 @@ module.exports = grammar({
     tuple_transform_expression: ($) =>
       seq(
         token("#`"),
-        field("source", $.identifier),
+        field("source", $._type),
         "as",
         field("member", $.identifier),
-        ",",
-        field("index", $.identifier),
+        optional(seq(",", field("index", $.identifier))),
         "=>",
         field("transform", $._expression),
         optional(seq(",", field("condition", $._expression))),
