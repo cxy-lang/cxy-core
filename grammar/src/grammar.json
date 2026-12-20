@@ -1015,6 +1015,18 @@
             "type": "SYMBOL",
             "name": "_expression"
           }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": ";"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },
@@ -5457,7 +5469,7 @@
     },
     "if_expression": {
       "type": "PREC_RIGHT",
-      "value": 1,
+      "value": -1,
       "content": {
         "type": "PREC_DYNAMIC",
         "value": -1,

@@ -196,6 +196,7 @@ module.exports = grammar({
         optional(seq(":", field("return_type", $._type))),
         "=>",
         field("body", $._expression),
+        optional(";"),
       ),
 
     // extern / interface / virtual method signature without body
@@ -888,7 +889,7 @@ module.exports = grammar({
 
     if_expression: ($) =>
       prec.right(
-        1,
+        -1,
         prec.dynamic(
           -1,
           seq(
@@ -1138,6 +1139,8 @@ module.exports = grammar({
         seq($._statement, optional(",")),
       ),
 
+    // `return` then `if` ends the return (compiler: isEndOfStmt), hence the
+    // `if` expression's lower precedence
     return_statement: ($) =>
       prec.right(seq("return", optional($._expression), optional(";"))),
 
