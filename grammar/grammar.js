@@ -1597,6 +1597,7 @@ module.exports = grammar({
 
     lambda_parameter: ($) =>
       seq(
+        repeat($.attribute_declaration),
         optional(choice("const", "var")),
         field("name", $.identifier),
         optional(seq(":", field("type", $._type))),
