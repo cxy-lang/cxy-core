@@ -3,9 +3,19 @@ package cxy_core
 // ---- Plugin ABI & SDK
 export {
     CXY_PLUGIN_API_VERSION,
+    CXY_PLUGIN_API_VERSION_MIN,
     CXY_PLUGIN_SYNTAX_HASH,
     CXY_PLUGIN_PHASE_PARSE,
     CXY_PLUGIN_PHASE_SEMA,
+    CXY_PLUGIN_PHASE_LOWER,
+    CXY_PLUGIN_PHASE_CODEGEN,
+    CXY_PLUGIN_SEMA_MEMBER,
+    CXY_PLUGIN_SEMA_DECL,
+    CXY_PLUGIN_SEMA_STMT,
+    CXY_PLUGIN_SEMA_EXPR,
+    CXY_PLUGIN_LOWER_KEEP,
+    CXY_PLUGIN_LOWER_SKIP,
+    CXY_PLUGIN_LOWER_ISOLATE,
     CXY_PLUGIN_EMIT_EXPR,
     CXY_PLUGIN_EMIT_STMT,
     CXY_PLUGIN_EMIT_MEMBERS,
@@ -36,12 +46,22 @@ export {
     CxyPluginParamInfo,
     CxyPluginFieldInfo,
     CxyPluginAttrInfo,
+    CxyPluginLayoutInfo,
+    CxyPluginIrTypeInfo,
+    CxyPluginIrFieldInfo,
+    CxyPluginIrVarInfo,
+    CxyPluginIrFuncInfo,
+    CxyPluginIrBlockInfo,
+    CxyPluginIrStmtInfo,
+    CxyPluginIrExprInfo,
     CxyPluginHost,
     CxyPluginActionCtx
 } from "./src/plugin/abi.cxy"
 
 export {
     pluginSlice,
+    HostCst,
+    PluginOutputStream,
     PluginArg,
     PluginHost,
     PluginCtx,

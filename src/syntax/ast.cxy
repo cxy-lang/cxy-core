@@ -5,7 +5,7 @@ module ast
 import { Vector } from "stdlib/vector.cxy"
 import { TextRange } from "../base/text.cxy"
 import { Name, Sym, Interner } from "../base/interner.cxy"
-import { SyntaxKind, isNode, isTrivia } from "./kinds.cxy"
+import { SyntaxKind, isNode, isTrivia, isKeyword } from "./kinds.cxy"
 import { SyntaxTree, NO_ELEMENT } from "./tree.cxy"
 
 // ====================================================================== core views
@@ -837,7 +837,7 @@ pub struct Attribute {
         return SyntaxToken{_tree: _tree, _index: c}
     }
     const func action(): SyntaxToken? {
-        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.DColon, 1, SyntaxKind.Tombstone)
+        var c = findChildPred(_tree, _index, (k: SyntaxKind): bool => k == SyntaxKind.Ident || isKeyword(k), 0, SyntaxKind.DColon, 1, SyntaxKind.Tombstone)
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
     }
@@ -4037,7 +4037,7 @@ pub struct PluginActionExpr {
         return Expr.cast(_tree, c)
     }
     const func action(): SyntaxToken? {
-        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        var c = findChildPred(_tree, _index, (k: SyntaxKind): bool => k == SyntaxKind.Ident || isKeyword(k), 0, SyntaxKind.DColon, 1, SyntaxKind.Tombstone)
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
     }

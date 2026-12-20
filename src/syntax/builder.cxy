@@ -10,7 +10,7 @@ module builder
 import { Vector } from "stdlib/vector.cxy"
 import { Diagnostics } from "../base/diagnostics.cxy"
 import { Name, Interner } from "../base/interner.cxy"
-import { SyntaxKind, isNode, isKeyword } from "./kinds.cxy"
+import { SyntaxKind, isNode, isKeyword, isFixedToken, isPrimitiveType, keywordKind, fixedTokenText } from "./kinds.cxy"
 import { Element, SyntaxTree, NO_ELEMENT } from "./tree.cxy"
 import { parseExpressionText, parseTypeText } from "./grammar.cxy"
 
@@ -42,7 +42,6 @@ pub func writeEscapedCxyString(os: &OutputStream, s: strview): void {
 }
 
 pub class AstBuilder {
-    - _text = String();
     - _elems = Vector[Element]();
     - _open = Vector[u32]();
     - _localNames: Interner = null;
@@ -53,8 +52,8 @@ pub class AstBuilder {
         _localNames = names
     }
 
-    // Attach the host compiler's interner callback so every constructed Ident/keyword
-    // token carries the host's exact `Name` ID with zero host-side re-interning.
+    // Attach the host compiler's interner callback so every constructed token carries
+    // the host's exact `Name` ID with zero host-side re-interning and zero `_text` buffer.
     @pure
     func setHostInterner(
         internFn: func(hostData: ^void, ptr: ^const char, len: u64) -> u32,
@@ -69,13 +68,13 @@ pub class AstBuilder {
         if _internFn != null {
             return _internFn(_internData, s.data() !: ^const char, s.size())
         }
-        if _localNames != null {
-            return _localNames.intern(s)
+        if _localNames == null {
+            _localNames = Interner()
         }
-        return 0.u32
+        return _localNames.intern(s)
     }
 
-    // ---- Low-level CST construction
+    // ---- Low-level CST construction (zero `_text` allocation — all token text via interner / static table)
 
     func startNode(kind: SyntaxKind): u32 {
         var parent = _open.empty() ? 0.u32 : _open.[<i32>(_open.size() - 1)]
@@ -85,8 +84,8 @@ pub class AstBuilder {
             kind: kind,
             parent: parent,
             subtreeEnd: 0,
-            start: <u32>_text.size(),
-            end: <u32>_text.size(),
+            start: 0,
+            end: 0,
             name: 0
         })
         return idx
@@ -100,8 +99,8 @@ pub class AstBuilder {
             kind: e.kind,
             parent: e.parent,
             subtreeEnd: <u32>_elems.size(),
-            start: e.start,
-            end: <u32>_text.size(),
+            start: 0,
+            end: 0,
             name: e.name
         }
     }
@@ -109,56 +108,110 @@ pub class AstBuilder {
     func token(kind: SyntaxKind, text: strview, nameId: Name = 0): void {
         var parent = _open.empty() ? 0.u32 : _open.[<i32>(_open.size() - 1)]
         var nm = nameId
-        if nm == 0 && (kind == SyntaxKind.Ident || isKeyword(kind)) {
+        var idx = <u32>_elems.size()
+        if kind == SyntaxKind.Whitespace {
+            if text != " ".s && nm == 0 {
+                nm = internName(text)
+            }
+        } else if isFixedToken(kind) {
+            if isKeyword(kind) && nm == 0 {
+                nm = internName(text.empty() ? fixedTokenText(kind) : text)
+            }
+        } else if nm == 0 {
             nm = internName(text)
         }
-        var st = <u32>_text.size()
-        _text << text
-        var en = <u32>_text.size()
-        var idx = <u32>_elems.size()
         _elems.push(Element{
             kind: kind,
             parent: parent,
             subtreeEnd: idx + 1,
-            start: st,
-            end: en,
+            start: 0,
+            end: 0,
             name: nm
         })
     }
 
     @inline func ws(s: strview = " ".s): void { token(SyntaxKind.Whitespace, s) }
     @inline func ident(name: strview, nameId: Name = 0): void { token(SyntaxKind.Ident, name, nameId) }
-    @inline func kw(kind: SyntaxKind, text: strview): void { token(kind, text) }
-    @inline func punct(kind: SyntaxKind, text: strview): void { token(kind, text) }
+    @inline func identById(nameId: Name): void {
+        var parent = _open.empty() ? 0.u32 : _open.[<i32>(_open.size() - 1)]
+        var idx = <u32>_elems.size()
+        _elems.push(Element{
+            kind: SyntaxKind.Ident, parent: parent, subtreeEnd: idx + 1,
+            start: 0, end: 0, name: nameId
+        })
+    }
+    @inline func kw(kind: SyntaxKind, text: strview = "".s): void { token(kind, text.empty() ? fixedTokenText(kind) : text) }
+    @inline func punct(kind: SyntaxKind, text: strview = "".s): void { token(kind, text.empty() ? fixedTokenText(kind) : text) }
 
     // Graft a subtree `[rootIdx, subtreeEnd)` from `srcTree` directly into the currently open node.
+    // Zero `_text` copying: preserves pre-interned `Element.name` IDs and interns only literals/non-fixed tokens.
     func graftSubtree(srcTree: SyntaxTree, rootIdx: u32): void {
         if srcTree == null || rootIdx >= srcTree.size() { return }
         var curParent = _open.empty() ? 0.u32 : _open.[<i32>(_open.size() - 1)]
         var rElem = srcTree.element(rootIdx)
         var rEnd = rElem.subtreeEnd
-        var rBaseByte = rElem.start
         var baseNewIdx = <u32>_elems.size()
-        var baseTextOff = <u32>_text.size()
-        _text << srcTree.text().substr(<u64>rBaseByte, <i64>(rElem.end - rBaseByte))
 
         var k = rootIdx
         while k < rEnd {
             var e = srcTree.element(k)
             var np = k == rootIdx ? curParent : (baseNewIdx + (e.parent - rootIdx))
             var nSubEnd = baseNewIdx + (e.subtreeEnd - rootIdx)
-            var nStart = baseTextOff + (e.start - rBaseByte)
-            var nEnd = baseTextOff + (e.end - rBaseByte)
             var nm = e.name
-            if nm == 0 && (e.kind == SyntaxKind.Ident || isKeyword(e.kind)) {
-                nm = internName(srcTree.textOf(k))
+            if !isNode(e.kind) && nm == 0 {
+                if e.kind == SyntaxKind.Whitespace {
+                    var txt = srcTree.textOf(k)
+                    if txt != " ".s { nm = internName(txt) }
+                } else if isFixedToken(e.kind) {
+                    if isKeyword(e.kind) { nm = internName(fixedTokenText(e.kind)) }
+                } else {
+                    nm = internName(srcTree.textOf(k))
+                }
             }
             _elems.push(Element{
                 kind: e.kind,
                 parent: np,
                 subtreeEnd: nSubEnd,
-                start: nStart,
-                end: nEnd,
+                start: 0,
+                end: 0,
+                name: nm
+            })
+            k += 1
+        }
+    }
+
+    // Zero-reparse, zero-`_text` graft directly from the host compiler's borrowed `Element[]` + source text.
+    // Preserves pre-interned host `Element.name` IDs directly with zero re-interning.
+    func graftHostRaw(srcText: strview, srcElems: ^const Element, srcCount: u32, rootIdx: u32): void {
+        if srcElems == null || rootIdx >= srcCount { return }
+        var curParent = _open.empty() ? 0.u32 : _open.[<i32>(_open.size() - 1)]
+        var rElem = srcElems.[rootIdx]
+        var rEnd = rElem.subtreeEnd
+        if rEnd > srcCount { rEnd = srcCount }
+        var baseNewIdx = <u32>_elems.size()
+
+        var k = rootIdx
+        while k < rEnd {
+            var e = srcElems.[k]
+            var np = k == rootIdx ? curParent : (baseNewIdx + (e.parent - rootIdx))
+            var nSubEnd = baseNewIdx + (e.subtreeEnd - rootIdx)
+            var nm = e.name
+            if !isNode(e.kind) && nm == 0 {
+                if e.kind == SyntaxKind.Whitespace {
+                    var txt = srcText.substr(<u64>e.start, <i64>(e.end - e.start))
+                    if txt != " ".s { nm = internName(txt) }
+                } else if isFixedToken(e.kind) {
+                    if isKeyword(e.kind) { nm = internName(fixedTokenText(e.kind)) }
+                } else if e.start < e.end && <u64>e.end <= srcText.size() {
+                    nm = internName(srcText.substr(<u64>e.start, <i64>(e.end - e.start)))
+                }
+            }
+            _elems.push(Element{
+                kind: e.kind,
+                parent: np,
+                subtreeEnd: nSubEnd,
+                start: 0,
+                end: 0,
                 name: nm
             })
             k += 1
@@ -172,6 +225,38 @@ pub class AstBuilder {
 
     func stringLit(val: strview): void {
         startNode(SyntaxKind.Literal)
+        // Fast stack-buffered escaping for short string literals (zero heap allocations!)
+        if val.size() <= 96 {
+            var buf: [char, 256] = [0]
+            var n = 0.u64
+            buf.[n] = '"'; n += 1
+            var i = 0.u64
+            var fits = true
+            while i < val.size() {
+                if n + 5 >= 256 { fits = false; break }
+                var c = <u8>val.[i]
+                if c == <u8>'\\' { buf.[n] = '\\'; buf.[n + 1] = '\\'; n += 2 }
+                else if c == <u8>'"' { buf.[n] = '\\'; buf.[n + 1] = '"'; n += 2 }
+                else if c == <u8>'\n' { buf.[n] = '\\'; buf.[n + 1] = 'n'; n += 2 }
+                else if c == <u8>'\r' { buf.[n] = '\\'; buf.[n + 1] = 'r'; n += 2 }
+                else if c == <u8>'\t' { buf.[n] = '\\'; buf.[n + 1] = 't'; n += 2 }
+                else if c < 0x20 || c >= 0x7f {
+                    const HEX = "0123456789abcdef".s
+                    buf.[n] = '\\'; buf.[n + 1] = 'x'
+                    buf.[n + 2] = HEX.[c >> 4]; buf.[n + 3] = HEX.[c & 0x0f]
+                    n += 4
+                } else {
+                    buf.[n] = <char>c; n += 1
+                }
+                i += 1
+            }
+            if fits && n + 1 < 256 {
+                buf.[n] = '"'; n += 1
+                token(SyntaxKind.StringLiteral, strview(buf !: string, n))
+                finishNode()
+                return
+            }
+        }
         var escaped = String()
         writeEscapedCxyString(&escaped, val)
         token(SyntaxKind.StringLiteral, escaped.view())
@@ -184,40 +269,132 @@ pub class AstBuilder {
         finishNode()
     }
 
+    // Zero-allocation unsigned decimal formatting into a caller stack buffer.
+    - func emitU64Digits(v: u64): void {
+        var buf: [char, 24] = [0]
+        var pos = 24.u64
+        var x = v
+        if x == 0 {
+            pos -= 1
+            buf.[pos] = '0'
+        } else {
+            while x > 0 {
+                pos -= 1
+                buf.[pos] = <char>(<u8>'0' + <u8>(x % 10))
+                x /= 10
+            }
+        }
+        var ptr = ((buf !: ^const char) + pos) !: string
+        intLitRaw(strview(ptr, 24 - pos))
+    }
+
     func intLit(v: i64): void {
-        var s = f"{v}"
-        intLitRaw(s.view())
+        if v < 0 {
+            startNode(SyntaxKind.PrefixExpr)
+            punct(SyntaxKind.Minus, "-".s)
+            emitU64Digits(<u64>(-v))
+            finishNode()
+            return
+        }
+        emitU64Digits(<u64>v)
     }
 
     func typedIntLit(v: i64, suffixKind: SyntaxKind, suffixText: strview): void {
         if v < 0 {
             startNode(SyntaxKind.PrefixExpr)
             punct(SyntaxKind.Minus, "-".s)
-            var mag = f"{-v}"
             startNode(SyntaxKind.SuffixExpr)
-            intLitRaw(mag.view())
+            emitU64Digits(<u64>(-v))
             punct(SyntaxKind.Dot, ".".s)
             kw(suffixKind, suffixText)
             finishNode()
             finishNode()
             return
         }
-        var mag = f"{v}"
         startNode(SyntaxKind.SuffixExpr)
-        intLitRaw(mag.view())
+        emitU64Digits(<u64>v)
         punct(SyntaxKind.Dot, ".".s)
         kw(suffixKind, suffixText)
         finishNode()
     }
 
     func typedUIntLit(v: u64, suffixKind: SyntaxKind, suffixText: strview): void {
-        var mag = f"{v}"
         startNode(SyntaxKind.SuffixExpr)
-        intLitRaw(mag.view())
+        emitU64Digits(v)
         punct(SyntaxKind.Dot, ".".s)
         kw(suffixKind, suffixText)
         finishNode()
     }
+
+    // ---- Direct zero-reparse type & cast CST helpers
+
+    func primType(kind: SyntaxKind): void {
+        startNode(SyntaxKind.PrimitiveType)
+        kw(kind)
+        finishNode()
+    }
+
+    func pathType(name: strview, nameId: Name = 0): void {
+        startNode(SyntaxKind.PathType)
+        startNode(SyntaxKind.PathSegment)
+        ident(name, nameId)
+        finishNode()
+        finishNode()
+    }
+
+    // Emit a simple type name (`f32`, `u64`, `void`, `Vec2`, `T`) with zero parsing & zero allocation.
+    func simpleType(name: strview): void {
+        var kk = keywordKind(name)
+        if isPrimitiveType(kk) || kk == SyntaxKind.KwVoid || kk == SyntaxKind.KwString || kk == SyntaxKind.KwAuto {
+            primType(kk)
+            return
+        }
+        pathType(name)
+    }
+
+    func ptrVoidType(isConst: bool = false): void {
+        startNode(SyntaxKind.PointerType)
+        punct(SyntaxKind.BXor)
+        if isConst {
+            startNode(SyntaxKind.ConstType)
+            kw(SyntaxKind.KwConst)
+            ws()
+            primType(SyntaxKind.KwVoid)
+            finishNode()
+        } else {
+            primType(SyntaxKind.KwVoid)
+        }
+        finishNode()
+    }
+
+    func fixedArrayTypePrim(elemKind: SyntaxKind, count: u64): void {
+        startNode(SyntaxKind.ArrayType)
+        punct(SyntaxKind.LBracket)
+        primType(elemKind)
+        comma()
+        emitU64Digits(count)
+        punct(SyntaxKind.RBracket)
+        finishNode()
+    }
+
+    func fixedArrayTypePtrVoid(count: u64, isConst: bool = false): void {
+        startNode(SyntaxKind.ArrayType)
+        punct(SyntaxKind.LBracket)
+        ptrVoidType(isConst)
+        comma()
+        emitU64Digits(count)
+        punct(SyntaxKind.RBracket)
+        finishNode()
+    }
+
+    func startCastExpr(targetTypeName: strview): u32 {
+        var id = startNode(SyntaxKind.CastExpr)
+        punct(SyntaxKind.Less)
+        simpleType(targetTypeName)
+        punct(SyntaxKind.Greater)
+        return id
+    }
+    func finishCastExpr(): void { finishNode() }
 
     func u8Lit(v: u8): void   { typedUIntLit(<u64>v, SyntaxKind.KwU8, "u8".s) }
     func i16Lit(v: i16): void { typedIntLit(<i64>v, SyntaxKind.KwI16, "i16".s) }
@@ -527,7 +704,7 @@ pub class AstBuilder {
 
     // ---- Extraction / emission views
 
-    @inline const func text(): strview => _text.view()
+    @inline const func text(): strview => "".s
     @inline const func elemCount(): u32 => <u32>_elems.size()
     @inline const func elemsPtr(): ^const Element =>
         _elems.empty() ? (null !: ^const Element) : (_elems.data() !: ^const Element)
@@ -540,7 +717,7 @@ pub class AstBuilder {
             elemsCopy.push(@copy _elems.[i])
             i += 1
         }
-        return SyntaxTree(String(_text.view()), &&elemsCopy, d)
+        return SyntaxTree(String(), &&elemsCopy, d, _localNames)
     }
 }
 
@@ -560,7 +737,8 @@ test "AstBuilder builds valid CallExpr and FuncDecl ASTs and splices cleanly" {
 
     var t = b.toTree()
     ok!(!t.diagnostics().hasErrors())
-    ok!(t.text() == "Regex.fromCompiled(\"abc\", 8.u32)".s)
+    ok!(t.text().empty())
+    ok!(t.renderText() == "Regex.fromCompiled(\"abc\", 8.u32)".s)
     var callIdx = t.firstChild(0)
     ok!(callIdx != NO_ELEMENT)
     ok!(t.kind(callIdx) == SyntaxKind.CallExpr)

@@ -10,7 +10,7 @@ module grammar
 import { Vector } from "stdlib/vector.cxy"
 import { Diagnostics } from "../base/diagnostics.cxy"
 import { Interner } from "../base/interner.cxy"
-import { SyntaxKind, isPrimitiveType } from "./kinds.cxy"
+import { SyntaxKind, isPrimitiveType, isKeyword } from "./kinds.cxy"
 import { Token, tokenize } from "./lexer.cxy"
 import { Parser, buildTree } from "./parser.cxy"
 import { SyntaxTree } from "./tree.cxy"
@@ -107,6 +107,14 @@ func atClosing(p: Parser): bool {
 
 // `name` or a missing-name error
 func name(p: Parser): bool {
+    return p.expect(SyntaxKind.Ident)
+}
+
+func actionName(p: Parser): bool {
+    if p.at(SyntaxKind.Ident) || isKeyword(p.current()) {
+        p.bump()
+        return true
+    }
     return p.expect(SyntaxKind.Ident)
 }
 
@@ -233,13 +241,14 @@ func attributes(p: Parser): u32 {
     return p.complete(m, SyntaxKind.AttributeList)
 }
 
-// name[::action] | name(args)
+// name[::action][(args)]
 func attribute(p: Parser): u32 {
     var m = p.start()
     name(p)
+    var isPluginAttr = false
     if p.eat(SyntaxKind.DColon) {
-        name(p)
-        return p.complete(m, SyntaxKind.Attribute)
+        actionName(p)
+        isPluginAttr = true
     }
     if p.at(SyntaxKind.LParen) {
         var args = p.start()
@@ -254,7 +263,11 @@ func attribute(p: Parser): u32 {
                 needValue = p.eat(SyntaxKind.Colon)
             }
             if needValue {
-                attributeValue(p)
+                if isPluginAttr {
+                    expression(p, false)
+                } else {
+                    attributeValue(p)
+                }
             }
             p.complete(arg, SyntaxKind.AttributeArg)
             p.eat(SyntaxKind.Comma)
@@ -937,7 +950,7 @@ func postfixFrom(p: Parser, operand: u32, allowMacroBlock: bool = true): u32 {
             case SyntaxKind.DColon => {
                 var m = p.precede(lhs)
                 p.bump()
-                name(p)
+                actionName(p)
                 if p.eat(SyntaxKind.LNot) || p.at(SyntaxKind.LParen) || p.at(SyntaxKind.LBrace) {
                     macroArgs(p)
                 }

@@ -19,13 +19,24 @@ module sdk
 //   }
 
 import { Name } from "../base/interner.cxy"
-import { Element } from "../syntax/tree.cxy"
+import { SyntaxKind, isNode, isTrivia } from "../syntax/kinds.cxy"
+import { Element, NO_ELEMENT } from "../syntax/tree.cxy"
 import { AstBuilder, writeEscapedCxyString } from "../syntax/builder.cxy"
 import {
     CXY_PLUGIN_API_VERSION,
+    CXY_PLUGIN_API_VERSION_MIN,
     CXY_PLUGIN_SYNTAX_HASH,
     CXY_PLUGIN_PHASE_PARSE,
     CXY_PLUGIN_PHASE_SEMA,
+    CXY_PLUGIN_PHASE_LOWER,
+    CXY_PLUGIN_PHASE_CODEGEN,
+    CXY_PLUGIN_SEMA_MEMBER,
+    CXY_PLUGIN_SEMA_DECL,
+    CXY_PLUGIN_SEMA_STMT,
+    CXY_PLUGIN_SEMA_EXPR,
+    CXY_PLUGIN_LOWER_KEEP,
+    CXY_PLUGIN_LOWER_SKIP,
+    CXY_PLUGIN_LOWER_ISOLATE,
     CXY_PLUGIN_EMIT_EXPR,
     CXY_PLUGIN_EMIT_STMT,
     CXY_PLUGIN_EMIT_MEMBERS,
@@ -53,6 +64,14 @@ import {
     CxyPluginParamInfo,
     CxyPluginFieldInfo,
     CxyPluginAttrInfo,
+    CxyPluginLayoutInfo,
+    CxyPluginIrTypeInfo,
+    CxyPluginIrFieldInfo,
+    CxyPluginIrVarInfo,
+    CxyPluginIrFuncInfo,
+    CxyPluginIrBlockInfo,
+    CxyPluginIrStmtInfo,
+    CxyPluginIrExprInfo,
     CxyPluginHost,
     CxyPluginActionCtx
 } from "./abi.cxy"
@@ -60,6 +79,139 @@ import {
 @inline
 pub func pluginSlice(ptr: ^const char, len: u64): strview =>
     (ptr == null || len == 0) ? "".s : strview(ptr !: string, len)
+
+// Zero-copy read-only view directly over the host compiler's already-parsed CST (`Element[]`).
+// Allows PARSE and SEMA plugins to inspect and graft AST nodes without any re-lexing or re-parsing.
+pub struct HostCst {
+    srcText: strview = "".s
+    elems: ^const Element = null
+    count: u32 = 0
+
+    @inline const func valid(): bool => elems != null && count > 0
+    @inline const func size(): u32 => count
+    @inline const func text(): strview => srcText
+
+    @inline const func element(idx: u32): Element => elems.[idx]
+    @inline const func kind(idx: u32): SyntaxKind =>
+        (elems != null && idx < count) ? elems.[idx].kind : SyntaxKind.ErrorNode
+
+    @inline const func nameId(idx: u32): Name =>
+        (elems != null && idx < count) ? elems.[idx].name : 0.u32
+
+    @inline const func subtreeEnd(idx: u32): u32 =>
+        (elems != null && idx < count) ? elems.[idx].subtreeEnd : idx
+
+    @inline const func textOf(idx: u32): strview {
+        if elems == null || idx >= count { return "".s }
+        var e = elems.[idx]
+        if e.end <= e.start || <u64>e.end > srcText.size() { return "".s }
+        return srcText.substr(<u64>e.start, <i64>(e.end - e.start))
+    }
+
+    @inline const func firstChild(idx: u32): u32 {
+        if elems == null || idx >= count { return NO_ELEMENT }
+        var e = elems.[idx]
+        if !isNode(e.kind) || idx + 1 >= e.subtreeEnd { return NO_ELEMENT }
+        return idx + 1
+    }
+
+    @inline const func nextSibling(idx: u32): u32 {
+        if elems == null || idx >= count { return NO_ELEMENT }
+        var p = elems.[idx].parent
+        if p >= count { return NO_ELEMENT }
+        var next = elems.[idx].subtreeEnd
+        if next >= elems.[p].subtreeEnd { return NO_ELEMENT }
+        return next
+    }
+
+    @inline const func childOfKind(parent: u32, target: SyntaxKind): u32 {
+        var ch = firstChild(parent)
+        while ch != NO_ELEMENT {
+            if kind(ch) == target { return ch }
+            ch = nextSibling(ch)
+        }
+        return NO_ELEMENT
+    }
+
+    @inline const func hasDirectToken(parent: u32, tok: SyntaxKind): bool {
+        var ch = firstChild(parent)
+        while ch != NO_ELEMENT {
+            if kind(ch) == tok { return true }
+            ch = nextSibling(ch)
+        }
+        return false
+    }
+
+    @inline const func graftInto(b: AstBuilder, rootIdx: u32): void {
+        b.graftHostRaw(srcText, elems, count, rootIdx)
+    }
+}
+
+// Lightweight zero-allocation streaming output handle into the host compiler's codegen stream.
+// Writes directly to `CEmitter`'s output buffer without intermediate plugin string copies.
+pub struct PluginOutputStream {
+    rawHost: ^const CxyPluginHost = null
+    callData: ^void = null
+
+    @inline const func valid(): bool =>
+        rawHost != null && (*rawHost).writeOutput != null
+
+    func write(s: strview): void {
+        if rawHost == null || (*rawHost).writeOutput == null || s.empty() { return }
+        (*rawHost).writeOutput(callData, s.data() !: ^const char, s.size())
+    }
+
+    // Write `s` C-string-escaped directly into the host output handle (without surrounding quotes).
+    func writeEscaped(s: strview): void {
+        if rawHost == null || s.empty() { return }
+        if (*rawHost).writeOutputEscaped != null {
+            (*rawHost).writeOutputEscaped(callData, s.data() !: ^const char, s.size())
+        } else {
+            write(s)
+        }
+    }
+
+    func writeChar(c: char): void {
+        var buf: [char, 1] = [c]
+        if rawHost != null && (*rawHost).writeOutput != null {
+            (*rawHost).writeOutput(callData, buf !: ^const char, 1)
+        }
+    }
+
+    func writeU64(v: u64): void {
+        if v == 0 { write("0".s); return }
+        var buf: [char, 24] = [0]
+        var pos = 23.i32
+        var cur = v
+        while cur > 0 && pos >= 0 {
+            buf.[pos] = <char>(<u8>'0' + <u8>(cur % 10))
+            cur /= 10
+            pos -= 1
+        }
+        var start = <u64>(pos + 1)
+        var len = 24.u64 - start
+        if rawHost != null && (*rawHost).writeOutput != null {
+            (*rawHost).writeOutput(callData, ptrof buf.[start] !: ^const char, len)
+        }
+    }
+
+    func writeI64(v: i64): void {
+        if v < 0 {
+            writeChar('-')
+            writeU64(<u64>(-v))
+        } else {
+            writeU64(<u64>v)
+        }
+    }
+
+    @inline func `<<`(s: strview): This { write(s); return *this }
+    @inline func `<<`(s: string): This  { write(strview(s)); return *this }
+    @inline func `<<`(c: char): This    { writeChar(c); return *this }
+    @inline func `<<`(v: u64): This     { writeU64(v); return *this }
+    @inline func `<<`(v: u32): This     { writeU64(<u64>v); return *this }
+    @inline func `<<`(v: i64): This     { writeI64(v); return *this }
+    @inline func `<<`(v: i32): This     { writeI64(<i64>v); return *this }
+}
 
 // Borrowed view of one argument passed to a plugin action.
 pub struct PluginArg {
@@ -160,6 +312,57 @@ pub struct PluginHost {
         fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
         userData: ^void = null
     ): bool => registerAction(name, CXY_PLUGIN_PHASE_SEMA, fn, userData)
+
+    @pure
+    func registerSemaHook(
+        name: strview,
+        semaKind: u32,
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void = null
+    ): bool {
+        if raw == null || (*raw).registerSemaHook == null { return false }
+        return (*raw).registerSemaHook((*raw).hostData, name.data() !: ^const char, name.size(), semaKind, fn, userData)
+    }
+
+    @pure @inline
+    func registerSemaDecl(
+        name: strview,
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void = null
+    ): bool => registerSemaHook(name, CXY_PLUGIN_SEMA_DECL, fn, userData)
+
+    @pure @inline
+    func registerSemaStmt(
+        name: strview,
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void = null
+    ): bool => registerSemaHook(name, CXY_PLUGIN_SEMA_STMT, fn, userData)
+
+    @pure @inline
+    func registerSemaExpr(
+        name: strview,
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void = null
+    ): bool => registerSemaHook(name, CXY_PLUGIN_SEMA_EXPR, fn, userData)
+
+    @pure
+    func registerLower(
+        tagName: strview,
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void = null
+    ): bool {
+        if raw == null || (*raw).registerLowerHook == null { return false }
+        return (*raw).registerLowerHook((*raw).hostData, tagName.data() !: ^const char, tagName.size(), fn, userData)
+    }
+
+    @pure
+    func registerCodegen(
+        fn: func(ctx: ^const CxyPluginActionCtx, userData: ^void) -> bool,
+        userData: ^void = null
+    ): bool {
+        if raw == null || (*raw).registerCodegenHook == null { return false }
+        return (*raw).registerCodegenHook((*raw).hostData, fn, userData)
+    }
 }
 
 // Ergonomic per-invocation handle used inside plugin action callbacks.
@@ -407,6 +610,161 @@ pub struct PluginCtx {
             ai += 1
         }
         return false
+    }
+
+    // ---- ABI v3 Sema / Lower / Codegen helpers
+
+    func typeLayout(handle: u64): CxyPluginLayoutInfo? {
+        var host = hostPtr()
+        if host == null || (*host).typeLayout == null || handle == 0 { return null }
+        var out = CxyPluginLayoutInfo{}
+        if !(*host).typeLayout((*raw).callData, handle, ptrof out) { return null }
+        return out
+    }
+
+    func lookupLocalType(name: strview): (u64, bool)? {
+        var host = hostPtr()
+        if host == null || (*host).lookupLocalType == null { return null }
+        var h = 0.u64
+        var isConst = false
+        if !(*host).lookupLocalType((*raw).callData, name.data() !: ^const char, name.size(), ptrof h, ptrof isConst) {
+            return null
+        }
+        return (h, isConst)
+    }
+
+    func setLowerDirective(directive: u32): void {
+        var host = hostPtr()
+        if host == null || (*host).setLowerDirective == null { return }
+        (*host).setLowerDirective((*raw).callData, directive)
+    }
+
+    func irFuncCount(): u32 {
+        var host = hostPtr()
+        if host == null || (*host).irFuncCount == null { return 0 }
+        return (*host).irFuncCount((*raw).callData)
+    }
+
+    func irFuncInfo(funcIdx: u32): CxyPluginIrFuncInfo? {
+        var host = hostPtr()
+        if host == null || (*host).irFuncInfo == null { return null }
+        var out = CxyPluginIrFuncInfo{}
+        if !(*host).irFuncInfo((*raw).callData, funcIdx, ptrof out) { return null }
+        return out
+    }
+
+    func irFuncVar(funcIdx: u32, varIdx: u32): CxyPluginIrVarInfo? {
+        var host = hostPtr()
+        if host == null || (*host).irFuncVar == null { return null }
+        var out = CxyPluginIrVarInfo{}
+        if !(*host).irFuncVar((*raw).callData, funcIdx, varIdx, ptrof out) { return null }
+        return out
+    }
+
+    func irFuncBlock(funcIdx: u32, blockIdx: u32): CxyPluginIrBlockInfo? {
+        var host = hostPtr()
+        if host == null || (*host).irFuncBlock == null { return null }
+        var out = CxyPluginIrBlockInfo{}
+        if !(*host).irFuncBlock((*raw).callData, funcIdx, blockIdx, ptrof out) { return null }
+        return out
+    }
+
+    func irBlockStmt(funcIdx: u32, blockIdx: u32, stmtIdx: u32): CxyPluginIrStmtInfo? {
+        var host = hostPtr()
+        if host == null || (*host).irBlockStmt == null { return null }
+        var out = CxyPluginIrStmtInfo{}
+        if !(*host).irBlockStmt((*raw).callData, funcIdx, blockIdx, stmtIdx, ptrof out) { return null }
+        return out
+    }
+
+    func irFuncExpr(funcIdx: u32, exprId: u32): CxyPluginIrExprInfo? {
+        var host = hostPtr()
+        if host == null || (*host).irFuncExpr == null { return null }
+        var out = CxyPluginIrExprInfo{}
+        if !(*host).irFuncExpr((*raw).callData, funcIdx, exprId, ptrof out) { return null }
+        return out
+    }
+
+    func irExprArg(funcIdx: u32, exprId: u32, argIdx: u32): u32? {
+        var host = hostPtr()
+        if host == null || (*host).irExprArg == null { return null }
+        var out = 0.u32
+        if !(*host).irExprArg((*raw).callData, funcIdx, exprId, argIdx, ptrof out) { return null }
+        return out
+    }
+
+    func irTypeInfo(typeId: u32): CxyPluginIrTypeInfo? {
+        var host = hostPtr()
+        if host == null || (*host).irTypeInfo == null { return null }
+        var out = CxyPluginIrTypeInfo{}
+        if !(*host).irTypeInfo((*raw).callData, typeId, ptrof out) { return null }
+        return out
+    }
+
+    func irTypeField(typeId: u32, fieldIdx: u32): CxyPluginIrFieldInfo? {
+        var host = hostPtr()
+        if host == null || (*host).irTypeField == null { return null }
+        var out = CxyPluginIrFieldInfo{}
+        if !(*host).irTypeField((*raw).callData, typeId, fieldIdx, ptrof out) { return null }
+        return out
+    }
+
+    func emitBlob(sym: strview, data: ^const u8, len: u64): bool {
+        var host = hostPtr()
+        if host == null || (*host).emitBlob == null { return false }
+        return (*host).emitBlob((*raw).callData, sym.data() !: ^const char, sym.size(), data, len)
+    }
+
+    func emitTextGlobal(sym: strview, text: strview): bool {
+        var host = hostPtr()
+        if host == null || (*host).emitTextGlobal == null { return false }
+        return (*host).emitTextGlobal((*raw).callData, sym.data() !: ^const char, sym.size(), text.data() !: ^const char, text.size())
+    }
+
+    func addNativeSource(path: strview): bool {
+        var host = hostPtr()
+        if host == null || (*host).addNativeSource == null { return false }
+        return (*host).addNativeSource((*raw).callData, path.data() !: ^const char, path.size())
+    }
+
+    func addLinkLib(lib: strview): bool {
+        var host = hostPtr()
+        if host == null || (*host).addLinkLib == null { return false }
+        return (*host).addLinkLib((*raw).callData, lib.data() !: ^const char, lib.size())
+    }
+
+    // ---- Direct zero-reparse host CST view (valid in PARSE and SEMA_STMT / SEMA_EXPR)
+
+    @inline const func hasHostCst(): bool =>
+        raw != null && (*raw).srcElems != null && (*raw).srcElemCount > 0 && (*raw).srcNodeIdx != NO_ELEMENT
+
+    @inline const func hostCst(): HostCst {
+        if raw == null { return HostCst{} }
+        return HostCst{
+            srcText: pluginSlice((*raw).srcTextPtr, (*raw).srcTextLen),
+            elems: (*raw).srcElems,
+            count: (*raw).srcElemCount
+        }
+    }
+
+    @inline const func sourceNodeIdx(): u32 =>
+        raw != null ? (*raw).srcNodeIdx : NO_ELEMENT
+
+    // ---- Direct streaming output handle (valid during CXY_PLUGIN_PHASE_CODEGEN)
+
+    @inline const func output(): PluginOutputStream =>
+        PluginOutputStream{ rawHost: hostPtr(), callData: raw != null ? (*raw).callData : null }
+
+    func markBlobEmitted(sym: strview): void {
+        var host = hostPtr()
+        if host == null || (*host).markBlobEmitted == null || sym.empty() { return }
+        (*host).markBlobEmitted((*raw).callData, sym.data() !: ^const char, sym.size())
+    }
+
+    func addCDefine(def: strview): bool {
+        var host = hostPtr()
+        if host == null || (*host).addCDefine == null { return false }
+        return (*host).addCDefine((*raw).callData, def.data() !: ^const char, def.size())
     }
 }
 

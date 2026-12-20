@@ -8,7 +8,7 @@ import { Vector } from "stdlib/vector.cxy"
 import { TextRange, textRange } from "../base/text.cxy"
 import { Diagnostics } from "../base/diagnostics.cxy"
 import { Name, Sym, Interner } from "../base/interner.cxy"
-import { SyntaxKind, isNode, isTrivia, isKeyword } from "./kinds.cxy"
+import { SyntaxKind, isNode, isTrivia, isKeyword, fixedTokenText } from "./kinds.cxy"
 import { Token } from "./lexer.cxy"
 
 pub const NO_ELEMENT: u32 = 0xFFFFFFFF.u32
@@ -26,15 +26,18 @@ pub class SyntaxTree {
     - _text: String;
     - _elems = Vector[Element]();
     - _diags: Diagnostics;
+    - _names: Interner = null;
 
-    func `init`(text: String, elems: Vector[Element], diags: Diagnostics) {
+    func `init`(text: String, elems: Vector[Element], diags: Diagnostics, names: Interner = null) {
         _text = &&text
         _elems = &&elems
         _diags = diags
+        _names = names
     }
 
     @inline const func text() => _text.view()
     @inline const func diagnostics() => _diags
+    @inline const func names() => _names
     @inline const func size() => <u32>_elems.size()
     @inline const func root() => 0.u32
     @inline const func element(i: u32) => _elems.[<i32>i]
@@ -46,8 +49,63 @@ pub class SyntaxTree {
 
     const func textOf(i: u32): strview {
         var e = _elems.[<i32>i]
-        return _text.view().substr(e.start, <i64>(e.end - e.start))
+        if e.start < e.end {
+            return _text.view().substr(e.start, <i64>(e.end - e.start))
+        }
+        if !isNode(e.kind) {
+            if e.name != 0 && _names != null {
+                return _names.lookup(e.name)
+            }
+            return fixedTokenText(e.kind)
+        }
+        // Zero-span synthetic node (e.g. Literal, PrimitiveType, single-segment PathExpr):
+        // unwrap single non-trivia child chain so zero-`_text` synthetic trees support `.text()`.
+        var cur = i
+        var guard = 0.u32
+        while isNode(_elems.[<i32>cur].kind) && guard < 8 {
+            var c = firstChild(cur)
+            var found = NO_ELEMENT
+            while c != NO_ELEMENT {
+                if !isTrivia(_elems.[<i32>c].kind) {
+                    if found != NO_ELEMENT { return "".s }
+                    found = c
+                }
+                c = nextSibling(c)
+            }
+            if found == NO_ELEMENT { return "".s }
+            cur = found
+            guard += 1
+        }
+        var leaf = _elems.[<i32>cur]
+        if leaf.start < leaf.end {
+            return _text.view().substr(leaf.start, <i64>(leaf.end - leaf.start))
+        }
+        if !isNode(leaf.kind) {
+            if leaf.name != 0 && _names != null {
+                return _names.lookup(leaf.name)
+            }
+            return fixedTokenText(leaf.kind)
+        }
+        return "".s
     }
+
+    // Reconstruct the full textual source on demand (useful for tests/debugging zero-`_text` trees).
+    const func renderText(): String {
+        var out = String()
+        var k = 0.u32
+        var n = <u32>_elems.size()
+        while k < n {
+            if !isNode(_elems.[<i32>k].kind) {
+                out << textOf(k)
+            }
+            k += 1
+        }
+        return &&out
+    }
+
+    // Raw read-only pointer to flat `Element[]` (zero-copy view for compiler plugins)
+    @inline const func elemsPtr(): ^const Element =>
+        _elems.empty() ? (null !: ^const Element) : _elems.data()
 
     // NO_ELEMENT for the root
     const func parent(i: u32): u32 {
@@ -392,6 +450,7 @@ pub struct TreeSplice {
     targetIdx: u32 = 0
     replTree: SyntaxTree = null
     replRoot: u32 = 0
+    spliceChildren: bool = false
 }
 
 struct OpenSpliceNode {
@@ -433,30 +492,72 @@ pub func spliceSyntaxTree(orig: SyntaxTree, splices: &const Vector[TreeSplice]):
             var origSubEnd = orig.element(oi).subtreeEnd
             if sp.replTree != null && sp.replRoot < sp.replTree.size() {
                 var rTree = sp.replTree
-                var rRoot = sp.replRoot
-                var rRootElem = rTree.element(rRoot)
-                var rSubEnd = rRootElem.subtreeEnd
-                var rBaseByte = rRootElem.start
-                var baseNewIdx = <u32>newElems.size()
-                var baseTextOff = <u32>newText.size()
-                newText << rTree.text().substr(<u64>rBaseByte, <i64>(rRootElem.end - rBaseByte))
+                var rOpen = Vector[OpenSpliceNode]()
+                var childRoot = sp.spliceChildren ? rTree.firstChild(sp.replRoot) : sp.replRoot
+                while childRoot != NO_ELEMENT {
+                    var rRoot = childRoot
+                    var rRootElem = rTree.element(rRoot)
+                    var rSubEnd = rRootElem.subtreeEnd
+                    var baseNewIdx = <u32>newElems.size()
+                    rOpen.clear()
 
-                var k = rRoot
-                while k < rSubEnd {
-                    var re = rTree.element(k)
-                    var np = k == rRoot ? curParent : (baseNewIdx + (re.parent - rRoot))
-                    var nSubEnd = baseNewIdx + (re.subtreeEnd - rRoot)
-                    var nStart = baseTextOff + (re.start - rBaseByte)
-                    var nEnd = baseTextOff + (re.end - rBaseByte)
-                    newElems.push(Element{
-                        kind: re.kind,
-                        parent: np,
-                        subtreeEnd: nSubEnd,
-                        start: nStart,
-                        end: nEnd,
-                        name: re.name
-                    })
-                    k += 1
+                    var k = rRoot
+                    while k < rSubEnd {
+                        while !rOpen.empty() && rOpen.[<i32>(rOpen.size() - 1)].origEnd <= k {
+                            var rtop = rOpen.pop()
+                            var rte = newElems.[<i32>rtop.newIdx]
+                            newElems.[<i32>rtop.newIdx] = Element{
+                                kind: rte.kind,
+                                parent: rte.parent,
+                                subtreeEnd: rte.subtreeEnd,
+                                start: rte.start,
+                                end: <u32>newText.size(),
+                                name: rte.name
+                            }
+                        }
+                        var re = rTree.element(k)
+                        var np = k == rRoot ? curParent : (baseNewIdx + (re.parent - rRoot))
+                        var nSubEnd = baseNewIdx + (re.subtreeEnd - rRoot)
+                        if !isNode(re.kind) {
+                            var st = <u32>newText.size()
+                            newText << rTree.textOf(k)
+                            var en = <u32>newText.size()
+                            newElems.push(Element{
+                                kind: re.kind,
+                                parent: np,
+                                subtreeEnd: nSubEnd,
+                                start: st,
+                                end: en,
+                                name: re.name
+                            })
+                        } else {
+                            var rNewIdx = <u32>newElems.size()
+                            newElems.push(Element{
+                                kind: re.kind,
+                                parent: np,
+                                subtreeEnd: nSubEnd,
+                                start: <u32>newText.size(),
+                                end: 0,
+                                name: re.name
+                            })
+                            rOpen.push(OpenSpliceNode{origEnd: re.subtreeEnd, newIdx: rNewIdx})
+                        }
+                        k += 1
+                    }
+                    while !rOpen.empty() {
+                        var rtop = rOpen.pop()
+                        var rte = newElems.[<i32>rtop.newIdx]
+                        newElems.[<i32>rtop.newIdx] = Element{
+                            kind: rte.kind,
+                            parent: rte.parent,
+                            subtreeEnd: rte.subtreeEnd,
+                            start: rte.start,
+                            end: <u32>newText.size(),
+                            name: rte.name
+                        }
+                    }
+                    if !sp.spliceChildren { break }
+                    childRoot = rTree.nextSibling(childRoot)
                 }
             }
             oi = origSubEnd
@@ -504,5 +605,5 @@ pub func spliceSyntaxTree(orig: SyntaxTree, splices: &const Vector[TreeSplice]):
         }
     }
 
-    return SyntaxTree(&&newText, &&newElems, orig.diagnostics())
+    return SyntaxTree(&&newText, &&newElems, orig.diagnostics(), orig.names())
 }

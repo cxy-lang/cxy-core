@@ -332,6 +332,31 @@ pub func isNode(kind: SyntaxKind) => <u16>kind >= <u16>SyntaxKind.SourceFile
 pub func isPrimitiveType(kind: SyntaxKind) =>
     <u16>kind >= <u16>SyntaxKind.KwBool && <u16>kind <= <u16>SyntaxKind.KwF64
 
+@inline
+pub func isFixedToken(kind: SyntaxKind): bool =>
+    <u16>kind >= <u16>SyntaxKind.LParen && <u16>kind <= <u16>SyntaxKind.KwF64
+
+func lookupKindStr[E](kind: E): strview {
+    switch (kind) {
+        #for (const V: E.members) {
+            #if (V.attributes.["str"]) {
+                case E.#{mk_ident!(V.name)} => return strview(#{V.attributes.["str"].[0]})
+            }
+        }
+        ... => return "".s
+    }
+}
+
+// O(1) zero-allocation canonical text for punctuation, keywords, and default whitespace.
+@inline
+pub func fixedTokenText(kind: SyntaxKind): strview {
+    if !isFixedToken(kind) {
+        if kind == SyntaxKind.Whitespace { return " ".s }
+        return "".s
+    }
+    return lookupKindStr[SyntaxKind](kind)
+}
+
 // Keyword table built from the `@keyword @str("...")` members of SyntaxKind
 func makeKeywords[E]() {
     var kw = HashMap[strview, E]()

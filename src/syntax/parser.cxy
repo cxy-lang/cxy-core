@@ -251,5 +251,5 @@ pub func buildTree(text: String, p: Parser, diags: Diagnostics, names: Interner 
         }
         i += 1
     }
-    return SyntaxTree(&&text, builder.finish(), diags)
+    return SyntaxTree(&&text, builder.finish(), diags, names)
 }
