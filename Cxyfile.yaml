@@ -24,5 +24,11 @@ scripts:
       cxy package build gen-ast
       ${BUILD_DIR}/gen-ast src/syntax/cxy.ungram src/syntax/kinds.cxy src/syntax/ast.cxy
 
+  # Parse stdlib and the mono-cxy packages with the tree-sitter grammar in
+  # grammar/; lists files with ERROR/MISSING nodes and fails if there are any
+  grammar-check:
+    command: |
+      grammar/check-corpus.sh
+
 tests:
   - file: "src/**/*.cxy"
