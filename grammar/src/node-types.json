@@ -406,6 +406,10 @@
         "named": true
       },
       {
+        "type": "macro_invocation",
+        "named": true
+      },
+      {
         "type": "named_type",
         "named": true
       },

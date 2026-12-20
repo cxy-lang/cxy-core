@@ -692,6 +692,7 @@ module.exports = grammar({
         $.error_type, // !T
         $.const_type, // const T
         $.weak_type, // @weak T
+        alias($.macro_type, $.macro_invocation), // typeof!(x), EX!
         $.comptime_expand, // #{base_of!(#T)}
         $.tuple_transform_type, // `T as M, i => X, cond`
       ),
@@ -766,6 +767,13 @@ module.exports = grammar({
       ),
 
     pointer_type: ($) => seq("^", optional("const"), field("pointee", $._type)),
+
+    // name!(args) in a type position (compiler: path, MacroCallExpr)
+    macro_type: ($) =>
+      prec.right(
+        1,
+        seq(field("name", $.identifier), "!", optional(field("arguments", $.argument_list))),
+      ),
 
     // @weak T  (compiler: WeakType)
     weak_type: ($) => prec.right(3, seq("@", "weak", field("inner", $._type))),
@@ -1645,7 +1653,8 @@ module.exports = grammar({
     cast_expression: ($) =>
       prec.left(
         11,
-        seq(field("expression", $._expression), "as", field("type", $._type)),
+        // x as T, x !as T  (compiler: CastExpr)
+        seq(field("expression", $._expression), optional("!"), "as", field("type", $._type)),
       ),
 
     // expr !: Type  (unsafe cast)
