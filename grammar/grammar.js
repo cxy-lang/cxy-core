@@ -1336,7 +1336,8 @@ module.exports = grammar({
       token(
         seq(
           "'",
-          choice(/[^'\\\n]/, /\\./),
+          // 'a', '\n', '\x1b', '\u2500', '\''
+          choice(/[^'\\\n]/, /\\[^\n][^'\n]*/),
           "'",
           optional(seq("`", /[a-zA-Z_][a-zA-Z0-9_]*/)),
         ),
