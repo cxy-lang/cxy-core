@@ -4152,9 +4152,16 @@ pub struct Capture {
         return SyntaxToken{_tree: _tree, _index: c}
     }
     const func name(): SyntaxToken? {
-        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Tombstone)
+        var c = findChildOfKindWindow(_tree, _index, SyntaxKind.Ident, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Colon)
+        if c == NO_ELEMENT {
+            c = findChildOfKindWindow(_tree, _index, SyntaxKind.KwThis, 0, SyntaxKind.Tombstone, 0, SyntaxKind.Colon)
+        }
         if c == NO_ELEMENT { return null }
         return SyntaxToken{_tree: _tree, _index: c}
+    }
+    const func value(): Expr? {
+        var c = findChildPred(_tree, _index, isExprKind, 0, SyntaxKind.Colon, 1, SyntaxKind.Tombstone)
+        return Expr.cast(_tree, c)
     }
 }
 

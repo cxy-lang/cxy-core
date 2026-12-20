@@ -244,6 +244,7 @@ func attributes(p: Parser): u32 {
 // name[::action][(args)]
 func attribute(p: Parser): u32 {
     var m = p.start()
+    var isExprAttr = p.at(SyntaxKind.Ident) && p.nthText(0) == "parallel".s
     name(p)
     var isPluginAttr = false
     if p.eat(SyntaxKind.DColon) {
@@ -263,7 +264,7 @@ func attribute(p: Parser): u32 {
                 needValue = p.eat(SyntaxKind.Colon)
             }
             if needValue {
-                if isPluginAttr {
+                if isPluginAttr || isExprAttr {
                     expression(p, false)
                 } else {
                     attributeValue(p)
@@ -1403,7 +1404,7 @@ func xformExpr(p: Parser, allowStructs: bool): u32 {
     return p.complete(m, SyntaxKind.XformExpr)
 }
 
-// `|a, &b, &&c, &&|`
+// `|a, &b, &&c, &this, self: &pool, &&|`
 func captureList(p: Parser): u32 {
     var m = p.start()
     p.bump()
@@ -1417,7 +1418,14 @@ func captureList(p: Parser): u32 {
             if !p.eat(SyntaxKind.LAnd) {
                 p.eat(SyntaxKind.BAnd)
             }
-            name(p)
+            if p.at(SyntaxKind.KwThis) {
+                p.bump()
+            } else {
+                name(p)
+            }
+            if p.eat(SyntaxKind.Colon) {
+                binary(p, NONE, 9, true)
+            }
         }
         p.complete(c, SyntaxKind.Capture)
         p.eat(SyntaxKind.Comma)

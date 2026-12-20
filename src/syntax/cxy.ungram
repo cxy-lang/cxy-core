@@ -448,7 +448,7 @@ ClosureExpr =
 
 CaptureList = '|' captures:Capture* '|'
 
-Capture = op:('&&' | '&')? name:Ident?
+Capture = op:('&&' | '&')? name:(Ident | 'this')? (':' value:Expr)?
 
 CatchExpr = expr:Expr 'catch' ('as' binding:Ident)? ('discard' | handler:Expr)
 

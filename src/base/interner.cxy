@@ -395,6 +395,8 @@ pub enum Sym : u32 {
     @str("isThrows") IsThrows,
     @str("hasDefault") HasDefault,
     @str("implements") Implements,
+    @str("parallel") Parallel,
+    @str("__parallel_for") BuiltinParallelFor,
 }
 
 @inline pub func symName(s: Sym): Name => <Name>s
