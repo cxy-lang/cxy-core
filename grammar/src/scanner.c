@@ -9,6 +9,7 @@ enum TokenType {
   COMPTIME_EXPAND_CLOSE,
   CASE_DOT,
   PRIVATE_MINUS,
+  RETURN_END,
 };
 
 // Scanner state: tracks how deep we are inside #{ ... } nesting
@@ -68,6 +69,36 @@ static void skip_whitespace_and_comments(TSLexer *lexer) {
 bool tree_sitter_cxy_external_scanner_scan(void *payload, TSLexer *lexer,
                                             const bool *valid_symbols) {
   Scanner *s = (Scanner *)payload;
+
+  // -------------------------------------------------------------------------
+  // RETURN_END: zero-width token right after `return` when the next token is
+  // an `if` on a later line. The compiler ends the return there (statement:
+  // `if` only continues a return on the same line).
+  // -------------------------------------------------------------------------
+  if (valid_symbols[RETURN_END] &&
+      !(valid_symbols[BLOCK_OPEN] && valid_symbols[CASE_DOT])) {
+    bool saw_newline = false;
+    while (lexer->lookahead == ' ' || lexer->lookahead == '\t' ||
+           lexer->lookahead == '\n' || lexer->lookahead == '\r') {
+      if (lexer->lookahead == '\n') saw_newline = true;
+      lexer->advance(lexer, true);
+    }
+    // Not an `if` on a new line: fall through to the other tokens
+    // (whitespace already skipped is fine for them).
+    if (!saw_newline || lexer->lookahead != 'i') goto other_tokens;
+    lexer->mark_end(lexer);
+    lexer->advance(lexer, false);
+    if (lexer->lookahead != 'f') return false;
+    lexer->advance(lexer, false);
+    int32_t c = lexer->lookahead;
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '_') {
+      return false;
+    }
+    lexer->result_symbol = RETURN_END;
+    return true;
+  }
+other_tokens:
 
   // -------------------------------------------------------------------------
   // COMPTIME_EXPAND_OPEN: match '#{'

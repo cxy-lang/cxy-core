@@ -9,6 +9,7 @@ module.exports = grammar({
     $._comptime_expand_close,
     $._case_dot,
     $._private_minus,
+    $._return_end,
   ],
 
   extras: ($) => [/\s/, $.line_comment, $.block_comment],
@@ -1193,10 +1194,10 @@ module.exports = grammar({
         seq($._statement, optional(",")),
       ),
 
-    // `return` then `if` ends the return (compiler: isEndOfStmt), hence the
-    // `if` expression's lower precedence
+    // `return` then `if` on a later line ends the return: the scanner emits
+    // _return_end there (compiler: statement, KwReturn)
     return_statement: ($) =>
-      prec.right(seq("return", optional($._expression), optional(";"))),
+      prec.right(seq("return", choice($._return_end, optional($._expression)), optional(";"))),
 
     yield_statement: ($) =>
       prec.right(seq("yield", optional($._expression), optional(";"))),

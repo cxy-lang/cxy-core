@@ -7549,10 +7549,19 @@
             "members": [
               {
                 "type": "SYMBOL",
-                "name": "_expression"
+                "name": "_return_end"
               },
               {
-                "type": "BLANK"
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_expression"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
               }
             ]
           },
@@ -12017,6 +12026,10 @@
     {
       "type": "SYMBOL",
       "name": "_private_minus"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_return_end"
     }
   ],
   "inline": [],
