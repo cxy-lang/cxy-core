@@ -52,10 +52,6 @@
         "named": true
       },
       {
-        "type": "comptime_if",
-        "named": true
-      },
-      {
         "type": "copy_expression",
         "named": true
       },
@@ -1297,11 +1293,7 @@
         "required": false,
         "types": [
           {
-            "type": "block",
-            "named": true
-          },
-          {
-            "type": "comptime_if",
+            "type": "_statement",
             "named": true
           }
         ]
@@ -1313,6 +1305,10 @@
           {
             "type": "_expression",
             "named": true
+          },
+          {
+            "type": "condition_binding",
+            "named": true
           }
         ]
       },
@@ -1321,7 +1317,7 @@
         "required": true,
         "types": [
           {
-            "type": "block",
+            "type": "_statement",
             "named": true
           }
         ]
@@ -5171,6 +5167,10 @@
   },
   {
     "type": "catch",
+    "named": false
+  },
+  {
+    "type": "catch match",
     "named": false
   },
   {

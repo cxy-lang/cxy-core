@@ -21,15 +21,6 @@ module.exports = grammar({
     [$.type_parameter, $.named_type],
     [$.function_type],
     [$._statement, $._expression],
-    [$.switch_body, $.block],
-    [$.match_body, $.block],
-    [$.match_body, $.block, $.anonymous_struct_expression],
-    [$._statement, $.switch_body],
-    [$._statement, $.match_body],
-    [$.named_type, $._expression],
-    [$.named_type, $._expression, $.lambda_parameter],
-    [$.enum_pattern, $._expression],
-    [$._type, $._expression],
     [$._condition, $.parenthesized_expression],
     [$.tuple_binding_pattern, $.lambda_parameter],
     [$.tuple_binding_pattern],
@@ -836,7 +827,7 @@ module.exports = grammar({
         $.defer_statement,
         $.delete_statement,
         $.block,
-        $.comptime_if, // comptime_if doubles as statement and expression
+        alias($.statement_comptime_if, $.comptime_if),
         $.comptime_for,
         $.comptime_const,
         $.cc_directive,
@@ -1192,6 +1183,20 @@ module.exports = grammar({
         ),
       ),
 
+    // #if in a function body: branches are statements (compiler: statement
+    // with a `#` prefix, then ifStmt)
+    statement_comptime_if: ($) =>
+      prec.right(
+        seq(
+          "#if",
+          choice(
+            seq("(", field("condition", $._condition), ")", field("consequence", $._statement)),
+            seq(field("condition", $._expression), $._block_open, field("consequence", $.block)),
+          ),
+          optional(seq("else", field("alternative", $._statement))),
+        ),
+      ),
+
     comptime_for: ($) =>
       seq(
         "#for",
@@ -1252,7 +1257,6 @@ module.exports = grammar({
         $.string_interpolation,
         $.catch_expression,
         $.range_expression,
-        $.comptime_if, // comptime_if doubles as statement and expression
         $.if_expression, // expression `if`
         $.match_statement, // expression `match`
         $.switch_statement, // expression `switch`
@@ -1727,25 +1731,35 @@ module.exports = grammar({
         0,
         seq(
           field("expression", choice($.block, $._expression)),
-          "catch",
-          optional(seq("as", field("binding", $.identifier))),
-          field(
-            "handler",
-            choice(
-              $.block,
-              "discard",
-              $.return_statement,
-              $.break_statement,
-              $.continue_statement,
-              $.raise_statement,
-              $.catch_match,
-              $._expression,
+          choice(
+            seq(
+              "catch",
+              optional(seq("as", field("binding", $.identifier))),
+              field(
+                "handler",
+                choice(
+                  $.block,
+                  "discard",
+                  $.return_statement,
+                  $.break_statement,
+                  $.continue_statement,
+                  $.raise_statement,
+                  $._expression,
+                ),
+              ),
             ),
+            field("handler", $.catch_match),
           ),
         ),
       ),
 
-    catch_match: ($) => prec(2, seq("match", field("body", $.match_body))),
+    // `catch match { cases }`: one token, as the compiler never reads a
+    // `match` expression right after `catch`
+    catch_match: ($) =>
+      seq(
+        alias(token(seq("catch", /[ \t\r\n]+/, "match")), "catch match"),
+        field("body", $.match_body),
+      ),
 
     // start..end and start..=end ranges
     range_expression: ($) =>
