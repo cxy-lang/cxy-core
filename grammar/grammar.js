@@ -1874,7 +1874,21 @@ module.exports = grammar({
       ),
 
     // launch method_call
-    launch_expression: ($) => prec.right(12, seq("launch", $._expression)),
+    // launch ["name"] [|captures|] expr | { block }  (compiler: launchExpr)
+    launch_expression: ($) =>
+      prec.right(
+        12,
+        seq(
+          "launch",
+          optional(field("name", $.string_literal)),
+          choice(
+            field("body", choice($.block, $._expression)),
+            // with captures the body is a block (a bare expression after
+            // |..| would read as a lambda)
+            seq($.closure_capture_list, field("body", $.block)),
+          ),
+        ),
+      ),
 
     // defined IDENT  (preprocessor check, used in #if/##if)
     defined_expression: ($) =>
