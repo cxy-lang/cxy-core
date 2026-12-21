@@ -201,7 +201,6 @@ pub enum SyntaxKind : u16 {
     @str("GenericParamList") GenericParamList,
     @str("GenericParam") GenericParam,
     @str("GenericBound") GenericBound,
-    @str("WhereClause") WhereClause,
     @str("ParamList") ParamList,
     @str("Param") Param,
     @str("RetType") RetType,

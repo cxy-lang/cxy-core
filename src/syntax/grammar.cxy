@@ -517,16 +517,6 @@ func genericBoundOr(p: Parser): u32 {
     return p.complete(m, SyntaxKind.GenericBound)
 }
 
-func atWhereClause(p: Parser): bool =>
-    p.at(SyntaxKind.Ident) && p.nthText(0) == "where".s
-
-func whereClause(p: Parser): u32 {
-    var m = p.start()
-    p.bump()
-    expression(p, false)
-    return p.complete(m, SyntaxKind.WhereClause)
-}
-
 // `[ [...]Name[: Bound][= Default], ... ]`
 func genericParams(p: Parser, isFunc: bool): u32 {
     var m = p.start()
@@ -2060,9 +2050,6 @@ func funcDecl(p: Parser, isMember: bool, bodyOptional: bool): SyntaxKind {
     if p.eat(SyntaxKind.Colon) {
         retType(p)
     }
-    if atWhereClause(p) {
-        whereClause(p)
-    }
     if p.eat(SyntaxKind.FatArrow) {
         expression(p, true)
         p.eat(SyntaxKind.Semicolon)
@@ -2129,9 +2116,6 @@ func classOrStructDecl(p: Parser, isExtern: bool): SyntaxKind {
             }
             p.complete(inh, SyntaxKind.InheritanceList)
         }
-        if atWhereClause(p) {
-            whereClause(p)
-        }
     }
     if !isExtern || p.at(SyntaxKind.LBrace) {
         memberList(p, Ctx.Member)
@@ -2165,9 +2149,6 @@ func interfaceDecl(p: Parser): SyntaxKind {
     name(p)
     if p.at(SyntaxKind.LBracket) {
         genericParams(p, false)
-    }
-    if atWhereClause(p) {
-        whereClause(p)
     }
     memberList(p, Ctx.InterfaceMember)
     return SyntaxKind.InterfaceDecl
@@ -2233,9 +2214,6 @@ func enumDecl(p: Parser): SyntaxKind {
     if p.eat(SyntaxKind.Colon) {
         parseType(p)
     }
-    if atWhereClause(p) {
-        whereClause(p)
-    }
     var m = p.start()
     p.expect(SyntaxKind.LBrace)
     while !p.at(SyntaxKind.RBrace) && !p.atEof() {
@@ -2268,9 +2246,6 @@ func extendDecl(p: Parser): SyntaxKind {
         genericParams(p, false)
     }
     parseType(p)
-    if atWhereClause(p) {
-        whereClause(p)
-    }
     memberList(p, Ctx.Member)
     return SyntaxKind.ExtendDecl
 }
@@ -2916,8 +2891,8 @@ test "extend extension methods grammar (concrete, generic, primitive, slice, ide
     ok!(t.text() == src.view())
 }
 
-test "generic contracts and contextual where clause grammar (Phase 9C)" {
-    var src = String("func describe[T: Named + Measurable](x: &const T): String => x.name()\nfunc fmtVal[T: string | i32 | f64 = i32](v: T): i32 => 0\nfunc nonPtr[T: !isPointer + (isStruct | isEnum)](x: T) {}\nstruct Store[T: isStruct + isCopyable] where sizeof!(#T) <= 64 { v: T }\npub extend[T: Named + Measurable] Vector[T] where T.isCopyable {\n    const func firstLabel(): String => \"ok\".S\n}\nfunc copyInto[Src, Dst](src: &const Src, dst: &Dst)\n    where sizeof!(#Src) == sizeof!(#Dst) && Dst.isCopyable\n{\n    var where = 1\n}\n")
+test "generic contracts grammar (Phase 9C)" {
+    var src = String("func describe[T: Named + Measurable](x: &const T): String => x.name()\nfunc fmtVal[T: string | i32 | f64 = i32](v: T): i32 => 0\nfunc nonPtr[T: !isPointer + (isStruct | isEnum)](x: T) {}\nstruct Store[T: isStruct + isCopyable] { v: T }\npub extend[T: Named + Measurable + isCopyable] Vector[T] {\n    const func firstLabel(): String => \"ok\".S\n}\nfunc copyInto[Src, Dst](src: &const Src, dst: &Dst) {\n    var where = 1\n}\n")
     var t = parse(String(src.view()))
     ok!(t.diagnostics().size() == 0)
     ok!(t.text() == src.view())
