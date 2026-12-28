@@ -22,11 +22,43 @@ pub struct Element {
     name: Name = 0
 }
 
+// Per-subtree origin tag attached by a plugin / AstBuilder before CST splicing.
+pub struct ElementOrigin {
+    elemStart: u32 = 0
+    elemEnd: u32 = 0
+    origStart: u32 = 0
+    origEnd: u32 = 0
+    file: String = String("")
+    isOneToOne: bool = false
+}
+
+// Byte-range mapping from a spliced `SyntaxTree._text` back to the original
+// host file (when `file` is empty) or an external template file (e.g. `.cxyml`).
+pub struct SourceSpanMap {
+    genStart: u32 = 0
+    genEnd: u32 = 0
+    origStart: u32 = 0
+    origEnd: u32 = 0
+    file: String = String("")
+    isOneToOne: bool = false
+    isTopSplice: bool = false
+}
+
+pub struct MappedSpan {
+    file: String = String("")
+    span: TextRange = textRange(0, 0)
+    inExpansion: bool = false
+    isExact: bool = false
+}
+
 pub class SyntaxTree {
     - _text: String;
     - _elems = Vector[Element]();
     - _diags: Diagnostics;
     - _names: Interner = null;
+    - _origText: String = String("");
+    - _spanMap = Vector[SourceSpanMap]();
+    - _elemOrigins = Vector[ElementOrigin]();
 
     func `init`(text: String, elems: Vector[Element], diags: Diagnostics, names: Interner = null) {
         _text = &&text
@@ -36,6 +68,152 @@ pub class SyntaxTree {
     }
 
     @inline const func text() => _text.view()
+    @inline const func hasSourceMap(): bool => !_spanMap.empty()
+    @inline const func origText(): strview => _origText.empty() ? _text.view() : _origText.view()
+    @inline const func spanMap(): &const Vector[SourceSpanMap] => &_spanMap
+    @inline const func elemOrigins(): &const Vector[ElementOrigin] => &_elemOrigins
+
+    func setElemOrigins(origins: Vector[ElementOrigin]): void {
+        _elemOrigins = &&origins
+    }
+
+    func setSourceMap(origText: String, spanMap: Vector[SourceSpanMap]): void {
+        _origText = &&origText
+        _spanMap = &&spanMap
+    }
+
+    - const func shiftGenToOrigOffset(pos: u32): u32 {
+        var delta: i64 = 0
+        for (const m, _: _spanMap) {
+            if !m.isTopSplice { continue }
+            if m.genEnd <= pos {
+                delta += (<i64>m.genEnd - <i64>m.genStart) - (<i64>m.origEnd - <i64>m.origStart)
+            }
+        }
+        var shifted = <i64>pos - delta
+        if shifted < 0 { shifted = 0 }
+        var origLen = <i64>origText().size()
+        if shifted > origLen { shifted = origLen }
+        return <u32>shifted
+    }
+
+    // Map a byte span in this (possibly spliced) tree back to the original source
+    // file (or external plugin template file). Zero overhead when unspliced.
+    const func mapSpan(span: TextRange): MappedSpan {
+        if _spanMap.empty() {
+            return MappedSpan{span: span, inExpansion: false, isExact: true}
+        }
+
+        // 1. Prefer narrowest inner origin entry covering `span.start`.
+        var bestInner = -1.i32
+        var bestInnerWidth = 0xFFFFFFFF.u32
+        var i = 0.i32
+        while <u64>i < _spanMap.size() {
+            var m = &_spanMap.[i]
+            if !m.isTopSplice && span.start >= m.genStart && span.start < m.genEnd {
+                var w = m.genEnd - m.genStart
+                if bestInner < 0 || w <= bestInnerWidth {
+                    bestInner = i
+                    bestInnerWidth = w
+                }
+            }
+            i += 1
+        }
+        if bestInner >= 0 {
+            var m = &_spanMap.[bestInner]
+            if m.isOneToOne {
+                var relS = span.start - m.genStart
+                var relE = span.end >= span.start ? (span.end - m.genStart) : relS
+                var s = m.origStart + relS
+                var e = m.origStart + relE
+                if m.origEnd > m.origStart {
+                    if s > m.origEnd { s = m.origEnd }
+                    if e > m.origEnd { e = m.origEnd }
+                    if e < s { e = s }
+                }
+                return MappedSpan{
+                    file: String(m.file.view()),
+                    span: textRange(s, e),
+                    inExpansion: true,
+                    isExact: true
+                }
+            }
+            return MappedSpan{
+                file: String(m.file.view()),
+                span: textRange(m.origStart, m.origEnd),
+                inExpansion: true,
+                isExact: false
+            }
+        }
+
+        // 2. Fall back to enclosing top-level plugin splice callsite.
+        i = 0
+        while <u64>i < _spanMap.size() {
+            var m = &_spanMap.[i]
+            if m.isTopSplice && span.start >= m.genStart && span.start < m.genEnd {
+                return MappedSpan{
+                    file: String(m.file.view()),
+                    span: textRange(m.origStart, m.origEnd),
+                    inExpansion: true,
+                    isExact: false
+                }
+            }
+            i += 1
+        }
+
+        // 3. Outside any plugin splice: undo cumulative byte-length delta of prior splices.
+        var origS = shiftGenToOrigOffset(span.start)
+        var origE = shiftGenToOrigOffset(span.end)
+        if origE < origS { origE = origS }
+        return MappedSpan{
+            span: textRange(origS, origE),
+            inExpansion: false,
+            isExact: true
+        }
+    }
+
+    // Map an offset in the original host file into this (possibly spliced) tree.
+    const func mapOrigToGen(origOffset: u32): u32 {
+        if _spanMap.empty() { return origOffset }
+        // 1. Exact inner host-file expression mapping.
+        var bestInner = -1.i32
+        var bestWidth = 0xFFFFFFFF.u32
+        var i = 0.i32
+        while <u64>i < _spanMap.size() {
+            var m = &_spanMap.[i]
+            if !m.isTopSplice && m.file.empty() && m.isOneToOne &&
+               origOffset >= m.origStart && origOffset <= m.origEnd {
+                var w = m.origEnd - m.origStart
+                if bestInner < 0 || w <= bestWidth {
+                    bestInner = i
+                    bestWidth = w
+                }
+            }
+            i += 1
+        }
+        if bestInner >= 0 {
+            var m = &_spanMap.[bestInner]
+            var g = m.genStart + (origOffset - m.origStart)
+            if g > m.genEnd { g = m.genEnd }
+            return g
+        }
+        // 2. Top-level splice callsite or post-splice delta shift.
+        var delta: i64 = 0
+        for (const m, _: _spanMap) {
+            if !m.isTopSplice { continue }
+            if origOffset >= m.origStart && origOffset < m.origEnd {
+                return m.genStart
+            }
+            if m.origEnd <= origOffset {
+                delta += (<i64>m.genEnd - <i64>m.genStart) - (<i64>m.origEnd - <i64>m.origStart)
+            }
+        }
+        var shifted = <i64>origOffset + delta
+        if shifted < 0 { shifted = 0 }
+        var genLen = <i64>_text.size()
+        if shifted > genLen { shifted = genLen }
+        return <u32>shifted
+    }
     @inline const func diagnostics() => _diags
     @inline const func names() => _names
     @inline const func size() => <u32>_elems.size()
@@ -464,6 +642,8 @@ pub func spliceSyntaxTree(orig: SyntaxTree, splices: &const Vector[TreeSplice]):
     if splices.empty() { return orig }
 
     var origSize = orig.size()
+    var origTextCopy = String(orig.origText())
+    var spanMap = Vector[SourceSpanMap]()
     var newText = String()
     var newElems = Vector[Element]()
     var open = Vector[OpenSpliceNode]()
@@ -490,8 +670,14 @@ pub func spliceSyntaxTree(orig: SyntaxTree, splices: &const Vector[TreeSplice]):
             var sp = splices.[<i32>si]
             si += 1
             var origSubEnd = orig.element(oi).subtreeEnd
+            var origCallSpan = orig.span(oi)
+            if orig.hasSourceMap() {
+                origCallSpan = orig.mapSpan(origCallSpan).span
+            }
+            var genSpliceStart = <u32>newText.size()
             if sp.replTree != null && sp.replRoot < sp.replTree.size() {
                 var rTree = sp.replTree
+                var rOrigins = rTree.elemOrigins()
                 var rOpen = Vector[OpenSpliceNode]()
                 var childRoot = sp.spliceChildren ? rTree.firstChild(sp.replRoot) : sp.replRoot
                 while childRoot != NO_ELEMENT {
@@ -556,10 +742,48 @@ pub func spliceSyntaxTree(orig: SyntaxTree, splices: &const Vector[TreeSplice]):
                             name: rte.name
                         }
                     }
+
+                    // Translate any plugin-attached per-element origins in [rRoot, rSubEnd)
+                    // into byte ranges within `newText`.
+                    for (const eo, _: rOrigins) {
+                        if eo.elemStart >= rRoot && eo.elemEnd <= rSubEnd && eo.elemStart < eo.elemEnd {
+                            var firstNew = baseNewIdx + (eo.elemStart - rRoot)
+                            var gs = newElems.[<i32>firstNew].start
+                            var ge = newElems.[<i32>firstNew].end
+                            var ei = eo.elemStart + 1
+                            while ei < eo.elemEnd {
+                                var ni = baseNewIdx + (ei - rRoot)
+                                var eEnd = newElems.[<i32>ni].end
+                                if eEnd > ge { ge = eEnd }
+                                ei += 1
+                            }
+                            if ge > gs {
+                                spanMap.push(SourceSpanMap{
+                                    genStart: gs,
+                                    genEnd: ge,
+                                    origStart: eo.origStart,
+                                    origEnd: eo.origEnd,
+                                    file: String(eo.file.view()),
+                                    isOneToOne: eo.isOneToOne,
+                                    isTopSplice: false
+                                })
+                            }
+                        }
+                    }
+
                     if !sp.spliceChildren { break }
                     childRoot = rTree.nextSibling(childRoot)
                 }
             }
+            var genSpliceEnd = <u32>newText.size()
+            spanMap.push(SourceSpanMap{
+                genStart: genSpliceStart,
+                genEnd: genSpliceEnd,
+                origStart: origCallSpan.start,
+                origEnd: origCallSpan.end,
+                isOneToOne: false,
+                isTopSplice: true
+            })
             oi = origSubEnd
             continue
         }
@@ -605,5 +829,7 @@ pub func spliceSyntaxTree(orig: SyntaxTree, splices: &const Vector[TreeSplice]):
         }
     }
 
-    return SyntaxTree(&&newText, &&newElems, orig.diagnostics(), orig.names())
+    var res = SyntaxTree(&&newText, &&newElems, orig.diagnostics(), orig.names())
+    res.setSourceMap(&&origTextCopy, &&spanMap)
+    return res
 }

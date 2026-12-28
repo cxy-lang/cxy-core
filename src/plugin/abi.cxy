@@ -14,7 +14,7 @@ module abi
 import { SyntaxKind } from "../syntax/kinds.cxy"
 import { Element } from "../syntax/tree.cxy"
 
-pub const CXY_PLUGIN_API_VERSION: u32     = 3
+pub const CXY_PLUGIN_API_VERSION: u32     = 4
 pub const CXY_PLUGIN_API_VERSION_MIN: u32 = 2
 
 // Schema guard checked on `dlopen` to catch `SyntaxKind` or `Element` layout drift.
@@ -301,6 +301,17 @@ pub struct CxyPluginActionCtx {
     srcNodeIdx: u32 = 0xFFFFFFFF.u32
 }
 
+// Flat POD source-origin range attached to an emitted `Element[]` slice (ABI v4).
+pub struct CxyPluginOrigin {
+    elemStart: u32 = 0
+    elemEnd: u32 = 0
+    origStart: u32 = 0
+    origEnd: u32 = 0
+    filePtr: ^const char = null
+    fileLen: u64 = 0
+    isOneToOne: bool = false
+}
+
 // Host vtable passed into `cxy_plugin_init` and attached to every `CxyPluginActionCtx`.
 pub struct CxyPluginHost {
     apiVersion: u32 = CXY_PLUGIN_API_VERSION
@@ -497,4 +508,13 @@ pub struct CxyPluginHost {
     @pure writeOutput: func(callData: ^void, dataPtr: ^const char, dataLen: u64) -> void = null
     @pure writeOutputEscaped: func(callData: ^void, dataPtr: ^const char, dataLen: u64) -> void = null
     @pure markBlobEmitted: func(callData: ^void, symPtr: ^const char, symLen: u64) -> void = null
+
+    // ---- ABI v4 trailing extensions (always null-checked; v2/v3 layout above is immutable)
+
+    // Attach source-origin mappings for subtrees in the most recently emitted `emitTree`.
+    @pure emitTreeOrigins: func(
+        callData: ^void,
+        originsPtr: ^const CxyPluginOrigin,
+        originCount: u32
+    ) -> bool = null
 }

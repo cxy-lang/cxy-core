@@ -40,6 +40,7 @@ export {
     CXY_PLUGIN_TYPE_PRIMITIVE,
     CXY_PLUGIN_TYPE_OTHER,
     CxyPluginSpan,
+    CxyPluginOrigin,
     CxyPluginArg,
     CxyPluginTypeInfo,
     CxyPluginMethodInfo,
@@ -89,7 +90,10 @@ export {
     keywordKind, mangleOpName, demangleOpName, compoundAssignOpNames, isCompoundAssignOpName
 } from "./src/syntax/kinds.cxy"
 export { Token, Lexer, tokenize } from "./src/syntax/lexer.cxy"
-export { NO_ELEMENT, Element, SyntaxTree, TreeBuilder, TreeSplice, spliceSyntaxTree } from "./src/syntax/tree.cxy"
+export {
+    NO_ELEMENT, Element, ElementOrigin, SourceSpanMap, MappedSpan,
+    SyntaxTree, TreeBuilder, TreeSplice, spliceSyntaxTree
+} from "./src/syntax/tree.cxy"
 export { parse, parseExpressionText, parseStatementsText, parseMembersText, parseTypeText } from "./src/syntax/grammar.cxy"
 export { AstBuilder, writeEscapedCxyString } from "./src/syntax/builder.cxy"
 export { prettyPrintCxy } from "./src/syntax/pretty.cxy"

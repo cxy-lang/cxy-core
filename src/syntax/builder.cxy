@@ -11,8 +11,11 @@ import { Vector } from "stdlib/vector.cxy"
 import { Diagnostics } from "../base/diagnostics.cxy"
 import { Name, Interner } from "../base/interner.cxy"
 import { SyntaxKind, isNode, isKeyword, isFixedToken, isPrimitiveType, keywordKind, fixedTokenText } from "./kinds.cxy"
-import { Element, SyntaxTree, NO_ELEMENT } from "./tree.cxy"
+import { Element, ElementOrigin, SyntaxTree, NO_ELEMENT } from "./tree.cxy"
 import { parseExpressionText, parseTypeText } from "./grammar.cxy"
+import test { parse } from "./grammar.cxy"
+import test { TreeSplice, spliceSyntaxTree } from "./tree.cxy"
+import test { textRange } from "../base/text.cxy"
 
 // Escape a raw string into a Cxy double-quoted literal appended to `os`.
 pub func writeEscapedCxyString(os: &OutputStream, s: strview): void {
@@ -44,6 +47,7 @@ pub func writeEscapedCxyString(os: &OutputStream, s: strview): void {
 pub class AstBuilder {
     - _elems = Vector[Element]();
     - _open = Vector[u32]();
+    - _origins = Vector[ElementOrigin]();
     - _localNames: Interner = null;
     @pure - _internFn: func(hostData: ^void, ptr: ^const char, len: u64) -> u32 = null;
     - _internData: ^void = null;
@@ -142,6 +146,43 @@ pub class AstBuilder {
     }
     @inline func kw(kind: SyntaxKind, text: strview = "".s): void { token(kind, text.empty() ? fixedTokenText(kind) : text) }
     @inline func punct(kind: SyntaxKind, text: strview = "".s): void { token(kind, text.empty() ? fixedTokenText(kind) : text) }
+
+    // Record an original-source mapping for element range `[elemStart, elemEnd)`.
+    func recordOrigin(
+        elemStart: u32,
+        elemEnd: u32,
+        origStart: u32,
+        origEnd: u32,
+        file: strview = "".s,
+        isOneToOne: bool = false
+    ): void {
+        if elemEnd <= elemStart { return }
+        _origins.push(ElementOrigin{
+            elemStart: elemStart,
+            elemEnd: elemEnd,
+            origStart: origStart,
+            origEnd: origEnd,
+            file: String(file),
+            isOneToOne: isOneToOne
+        })
+    }
+
+    // Graft a subtree from `srcTree` and tag it with its original source span.
+    func graftSubtreeAt(
+        srcTree: SyntaxTree,
+        rootIdx: u32,
+        origStart: u32,
+        origEnd: u32,
+        file: strview = "".s,
+        isOneToOne: bool = true
+    ): void {
+        var before = <u32>_elems.size()
+        graftSubtree(srcTree, rootIdx)
+        var after = <u32>_elems.size()
+        if after > before {
+            recordOrigin(before, after, origStart, origEnd, file, isOneToOne)
+        }
+    }
 
     // Graft a subtree `[rootIdx, subtreeEnd)` from `srcTree` directly into the currently open node.
     // Zero `_text` copying: preserves pre-interned `Element.name` IDs and interns only literals/non-fixed tokens.
@@ -708,6 +749,7 @@ pub class AstBuilder {
     @inline const func elemCount(): u32 => <u32>_elems.size()
     @inline const func elemsPtr(): ^const Element =>
         _elems.empty() ? (null !: ^const Element) : (_elems.data() !: ^const Element)
+    @inline const func origins(): &const Vector[ElementOrigin] => &_origins
 
     func toTree(diags: Diagnostics = null): SyntaxTree {
         var d = diags != null ? diags : Diagnostics()
@@ -717,7 +759,22 @@ pub class AstBuilder {
             elemsCopy.push(@copy _elems.[i])
             i += 1
         }
-        return SyntaxTree(String(), &&elemsCopy, d, _localNames)
+        var tree = SyntaxTree(String(), &&elemsCopy, d, _localNames)
+        if !_origins.empty() {
+            var originsCopy = Vector[ElementOrigin]()
+            for (const o, _: _origins) {
+                originsCopy.push(ElementOrigin{
+                    elemStart: o.elemStart,
+                    elemEnd: o.elemEnd,
+                    origStart: o.origStart,
+                    origEnd: o.origEnd,
+                    file: String(o.file.view()),
+                    isOneToOne: o.isOneToOne
+                })
+            }
+            tree.setElemOrigins(&&originsCopy)
+        }
+        return tree
     }
 }
 
@@ -742,4 +799,73 @@ test "AstBuilder builds valid CallExpr and FuncDecl ASTs and splices cleanly" {
     var callIdx = t.firstChild(0)
     ok!(callIdx != NO_ELEMENT)
     ok!(t.kind(callIdx) == SyntaxKind.CallExpr)
+}
+
+test "spliceSyntaxTree preserves source-origin maps for inner expressions and post-splice spans" {
+    var names = Interner()
+    var origSrc = String("func f() {\n    cxyml::render(\"{{ DateTime(x) }}\")\n    var after = badIdent\n}\n")
+    var origTree = parse(String(origSrc.view()), names)
+    var dtPos = *origSrc.view().find("DateTime(x)".s)
+    var afterPos = *origSrc.view().find("badIdent".s)
+
+    // Find PluginActionExpr / ExprStmt for `cxyml::render(...)`
+    var targetIdx = NO_ELEMENT
+    var ti = 0.u32
+    while ti < origTree.size() {
+        if origTree.kind(ti) == SyntaxKind.ExprStmt && origTree.textOf(ti).contains("cxyml::render".s) {
+            targetIdx = ti
+            break
+        }
+        ti += 1
+    }
+    ok!(targetIdx != NO_ELEMENT)
+
+    // Build a multi-line replacement block with `DateTime(x)` grafted at its original byte span
+    var exprTree = parseExpressionText(String("DateTime(x)"), names)
+    var exprRoot = exprTree.firstChild(0)
+    var b = AstBuilder(names)
+    b.startSourceFile()
+    b.startBlockStmt()
+    b.ws("\n        ".s)
+    b.startVarDecl("_cxyml0".s)
+    b.graftSubtreeAt(exprTree, exprRoot, <u32>dtPos, <u32>(dtPos + 11), "".s, true)
+    b.finishVarDecl()
+    b.ws("\n        ".s)
+    b.startVarDecl("_cxyml1".s)
+    b.u32Lit(1.u32)
+    b.finishVarDecl()
+    b.ws("\n    ".s)
+    b.finishBlockStmt()
+    b.finishNode()
+
+    var replTree = b.toTree()
+    var splices = Vector[TreeSplice]()
+    splices.push(TreeSplice{targetIdx: targetIdx, replTree: replTree, replRoot: replTree.firstChild(0)})
+    var spliced = spliceSyntaxTree(origTree, &splices)
+    ok!(spliced.hasSourceMap())
+    ok!(spliced.origText() == origSrc.view())
+
+    // 1. Span on `DateTime` inside spliced code maps back 1:1 to `DateTime` in origSrc
+    var genDt = *spliced.text().find("DateTime".s)
+    var mappedDt = spliced.mapSpan(textRange(<u32>genDt, <u32>(genDt + 8)))
+    ok!(mappedDt.inExpansion && mappedDt.isExact && mappedDt.file.empty())
+    ok!(mappedDt.span.start == <u32>dtPos && mappedDt.span.end == <u32>(dtPos + 8))
+    ok!(spliced.origText().substr(mappedDt.span.start, <i64>(mappedDt.span.end - mappedDt.span.start)) == "DateTime".s)
+
+    // 2. Span on synthetic `_cxyml1` maps back to the `cxyml::render(...)` callsite
+    var genSyn = *spliced.text().find("_cxyml1".s)
+    var mappedSyn = spliced.mapSpan(textRange(<u32>genSyn, <u32>(genSyn + 7)))
+    ok!(mappedSyn.inExpansion && !mappedSyn.isExact)
+    ok!(spliced.origText().substr(mappedSyn.span.start, <i64>(mappedSyn.span.end - mappedSyn.span.start)).contains("cxyml::render".s))
+
+    // 3. Span on `badIdent` AFTER the splice shifts back to exact original offset!
+    var genAfter = *spliced.text().find("badIdent".s)
+    ok!(genAfter != afterPos) // shifted in spliced text
+    var mappedAfter = spliced.mapSpan(textRange(<u32>genAfter, <u32>(genAfter + 8)))
+    ok!(!mappedAfter.inExpansion && mappedAfter.isExact)
+    ok!(mappedAfter.span.start == <u32>afterPos && mappedAfter.span.end == <u32>(afterPos + 8))
+
+    // 4. Reverse mapping orig -> gen works for both inner expression and post-splice code
+    ok!(spliced.mapOrigToGen(<u32>dtPos) == <u32>genDt)
+    ok!(spliced.mapOrigToGen(<u32>afterPos) == <u32>genAfter)
 }

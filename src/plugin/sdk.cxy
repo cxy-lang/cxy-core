@@ -18,9 +18,10 @@ module sdk
 //       return host.registerParse("myAction".s, myAction)
 //   }
 
+import { Vector } from "stdlib/vector.cxy"
 import { Name } from "../base/interner.cxy"
 import { SyntaxKind, isNode, isTrivia } from "../syntax/kinds.cxy"
-import { Element, NO_ELEMENT } from "../syntax/tree.cxy"
+import { Element, ElementOrigin, NO_ELEMENT } from "../syntax/tree.cxy"
 import { AstBuilder, writeEscapedCxyString } from "../syntax/builder.cxy"
 import {
     CXY_PLUGIN_API_VERSION,
@@ -58,6 +59,7 @@ import {
     CXY_PLUGIN_TYPE_ENUM,
     CXY_PLUGIN_TYPE_INTERFACE,
     CxyPluginSpan,
+    CxyPluginOrigin,
     CxyPluginArg,
     CxyPluginTypeInfo,
     CxyPluginMethodInfo,
@@ -448,8 +450,36 @@ pub struct PluginCtx {
         )
     }
 
-    @inline func emitBuilder(kind: u32, b: &const AstBuilder): bool =>
-        emitTree(kind, b.text(), b.elemsPtr(), b.elemCount())
+    func emitBuilder(kind: u32, b: &const AstBuilder): bool {
+        if !emitTree(kind, b.text(), b.elemsPtr(), b.elemCount()) {
+            return false
+        }
+        var origins = b.origins()
+        if !origins.empty() {
+            var host = hostPtr()
+            if host != null && (*host).apiVersion >= 4 && (*host).emitTreeOrigins != null {
+                var flat = Vector[CxyPluginOrigin]()
+                for (const o, _: origins) {
+                    var fv = o.file.view()
+                    flat.push(CxyPluginOrigin{
+                        elemStart: o.elemStart,
+                        elemEnd: o.elemEnd,
+                        origStart: o.origStart,
+                        origEnd: o.origEnd,
+                        filePtr: fv.empty() ? (null !: ^const char) : (fv.data() !: ^const char),
+                        fileLen: fv.size(),
+                        isOneToOne: o.isOneToOne
+                    })
+                }
+                (*host).emitTreeOrigins(
+                    (*raw).callData,
+                    flat.data() !: ^const CxyPluginOrigin,
+                    <u32>flat.size()
+                )
+            }
+        }
+        return true
+    }
 
     @inline func emitExprTree(b: &const AstBuilder): bool    => emitBuilder(CXY_PLUGIN_EMIT_EXPR, b)
     @inline func emitStmtTree(b: &const AstBuilder): bool    => emitBuilder(CXY_PLUGIN_EMIT_STMT, b)

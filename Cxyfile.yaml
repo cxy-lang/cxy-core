@@ -1,6 +1,6 @@
 package:
   name: cxy-core
-  version: 0.1.1
+  version: 0.1.2
   author: Carter Mbotho <lastcarter@gmail.com>
   description: Core compiler libraries (base, lossless syntax/AST, and v1 plugin ABI/SDK) for Cxy tools and compiler plugins
   license: MIT
