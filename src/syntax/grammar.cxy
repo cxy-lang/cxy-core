@@ -19,7 +19,7 @@ const NONE: u32 = 0xFFFFFFFF.u32
 const MAX_PREC: i32 = 15
 
 // Lex, parse and build the tree of one file
-pub func parse(text: String, names: Interner = null): SyntaxTree {
+pub func parse(text: String, names: Interner? = null): SyntaxTree {
     var diags = Diagnostics()
     var tokens = tokenize(text.view(), diags)
     var p = Parser(text.view(), tokens, diags)
@@ -28,7 +28,7 @@ pub func parse(text: String, names: Interner = null): SyntaxTree {
 }
 
 // Parses `text` as a single expression (tests and tools)
-pub func parseExpressionText(text: String, names: Interner = null): SyntaxTree {
+pub func parseExpressionText(text: String, names: Interner? = null): SyntaxTree {
     var diags = Diagnostics()
     var tokens = tokenize(text.view(), diags)
     var p = Parser(text.view(), tokens, diags)
@@ -42,7 +42,7 @@ pub func parseExpressionText(text: String, names: Interner = null): SyntaxTree {
 }
 
 // Parses `text` as zero, one, or more statements wrapped in a SourceFile.
-pub func parseStatementsText(text: String, names: Interner = null): SyntaxTree {
+pub func parseStatementsText(text: String, names: Interner? = null): SyntaxTree {
     var diags = Diagnostics()
     var tokens = tokenize(text.view(), diags)
     var p = Parser(text.view(), tokens, diags)
@@ -57,7 +57,7 @@ pub func parseStatementsText(text: String, names: Interner = null): SyntaxTree {
 }
 
 // Parses `text` as zero, one, or more class/struct members wrapped in a MemberList inside SourceFile.
-pub func parseMembersText(text: String, names: Interner = null): SyntaxTree {
+pub func parseMembersText(text: String, names: Interner? = null): SyntaxTree {
     var diags = Diagnostics()
     var tokens = tokenize(text.view(), diags)
     var p = Parser(text.view(), tokens, diags)
@@ -74,7 +74,7 @@ pub func parseMembersText(text: String, names: Interner = null): SyntaxTree {
 }
 
 // Parses `text` as a single type annotation wrapped in a SourceFile.
-pub func parseTypeText(text: String, names: Interner = null): SyntaxTree {
+pub func parseTypeText(text: String, names: Interner? = null): SyntaxTree {
     var diags = Diagnostics()
     var tokens = tokenize(text.view(), diags)
     var p = Parser(text.view(), tokens, diags)
